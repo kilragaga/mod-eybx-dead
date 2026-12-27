@@ -1,13 +1,13 @@
 # 恶意不息 · 死灵军团 Mod
 
-单机实验项目，当前版本 **0.4.8**。目标是复活原版敌人，保留其模型、装备和攻击方式，成为跟随玩家的亡灵军团，**不设置 Mod 随从数量上限**。
+单机实验项目，当前版本 **0.4.9**。目标是复活原版敌人，保留其模型、装备和攻击方式，成为跟随玩家的亡灵军团，**不设置 Mod 随从数量上限**。
 
 目前已由玩家确认法书领取和手动复活至少一名敌人。自动复活、军团列表、武器显示和濒死恢复仍在修复与游戏验收阶段，不能当作稳定版使用。**退出游戏后保存军团尚未实现。**
 
 - 当前交接与验证记录：[docs/PROGRESS.md](docs/PROGRESS.md)
-- 本版修复：[docs/RELEASE_048.md](docs/RELEASE_048.md)
+- 本版修复：[docs/RELEASE_049.md](docs/RELEASE_049.md)
 - 安装、快捷键与回退：[INSTALL.md](INSTALL.md)
-- 自有 Mod DLL：[releases/0.4.8/Mods/Necromancer.Experimental.dll](releases/0.4.8/Mods/Necromancer.Experimental.dll)
+- 自有 Mod DLL：[releases/0.4.9/Mods/Necromancer.Experimental.dll](releases/0.4.9/Mods/Necromancer.Experimental.dll)
 - 历史设计与本机调查在 `docs/`，早期版本限制以最新进度文档为准。
 
 ## 环境

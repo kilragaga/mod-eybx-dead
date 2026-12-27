@@ -14,6 +14,8 @@ internal sealed class NativeArmyPanel : IDisposable
     private readonly Text _count;
     private readonly Text _pageText;
     private readonly Text _autoLabel;
+    private readonly Image _autoBackground;
+    private bool? _displayedAutoState;
     private readonly Text[] _rowLabels = new Text[10]; // Ten visible rows per UI page, never a minion limit.
     private readonly PanelButton[] _rowButtons = new PanelButton[10];
     private readonly List<PanelButton> _buttons = new();
@@ -53,7 +55,7 @@ internal sealed class NativeArmyPanel : IDisposable
         CreationStage = "panel labels";
         _window = panel.gameObject;
         panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
-        Label(Rect("Title", panel, 18, 12, 460, 38), "死灵军团 · 0.4.8 开发版", 26);
+        Label(Rect("Title", panel, 18, 12, 460, 38), "死灵军团 · 0.4.9 开发版", 26);
         Button(Rect("Close", panel, 492, 12, 40, 36), "×", Toggle);
         _status = Label(Rect("Status", panel, 18, 58, 514, 78), "正在等待离线游戏模拟；主菜单中也应能看到本面板。", 18);
         Button(Rect("Skills", panel, 18, 140, 514, 42), "领取双技能法书：亡者复苏 ＋ 亡灵治疗", install);
@@ -71,19 +73,31 @@ internal sealed class NativeArmyPanel : IDisposable
         Button(Rect("Next", panel, 424, 552, 108, 30), "下一页", () => { _page++; _nextRefresh = 0; });
         Label(Rect("Footer", panel, 18, 590, 514, 24), "F7：面板 | F8：自动复活 | F6：复活调试", 16);
         var autoRect = Rect("AutoToggle", panel, 18, 620, 514, 32);
-        Button(autoRect, "", AutoResurrection.Toggle);
-        _autoLabel = Label(Rect("AutoState", autoRect, 8, 0, 498, 32), "自动复活：关闭（你击杀的普通 / 精英 / 小动物）", 17);
+        Button(autoRect, "", () => { AutoResurrection.Toggle(); RefreshAutoState(); });
+        _autoBackground = autoRect.gameObject.GetComponent<Image>();
+        _autoLabel = Label(Rect("AutoState", autoRect, 8, 0, 498, 32), "", 17);
+        RefreshAutoState();
         CreationStage = "complete";
     }
 
     internal void Toggle() { _visible = !_visible; _window.SetActive(_visible); }
 
+    private void RefreshAutoState()
+    {
+        var enabled = AutoResurrection.Enabled;
+        if (_displayedAutoState == enabled) return;
+        _displayedAutoState = enabled;
+        _autoLabel.text = "自动复活：" + (enabled ? "开启" : "关闭") + "  [F8]（普通 / 精英 / 小动物）";
+        _autoLabel.color = enabled ? new Color(0.4f, 1f, 0.55f, 1f) : new Color(0.68f, 0.7f, 0.73f, 1f);
+        _autoBackground.color = enabled ? new Color(0.06f, 0.3f, 0.13f, 1f) : new Color(0.17f, 0.18f, 0.2f, 1f);
+    }
+
     internal void Refresh(string status, ArmyController.Row[] rows)
     {
+        RefreshAutoState();
         if (Time.unscaledTime < _nextRefresh) return;
         _nextRefresh = Time.unscaledTime + 0.5f;
         _status.text = status;
-        _autoLabel.text = "自动复活：" + (AutoResurrection.Enabled ? "开启" : "关闭") + "（你击杀的普通 / 精英 / 小动物）";
         _count.text = $"已追踪：{rows.Length}  ·  无 Mod 数量上限";
         var pages = Math.Max(1, (rows.Length + 9) / 10);
         _page = Math.Clamp(_page, 0, pages - 1);
