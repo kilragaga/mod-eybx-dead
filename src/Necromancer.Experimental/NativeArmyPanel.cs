@@ -1,0 +1,164 @@
+// Native Canvas/UI construction informed by Native UGUI example patterns,
+// copyright (c) 2026 KalilaViolette. No Native UGUI binary is bundled.
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Necromancer.Experimental;
+
+internal sealed class NativeArmyPanel : IDisposable
+{
+    internal static string CreationStage = "not started";
+    private readonly GameObject _root;
+    private readonly GameObject _window;
+    private readonly Text _status;
+    private readonly Text _count;
+    private readonly Text _pageText;
+    private readonly Text _autoLabel;
+    private readonly Text[] _rowLabels = new Text[10]; // Ten visible rows per UI page, never a minion limit.
+    private readonly PanelButton[] _rowButtons = new PanelButton[10];
+    private readonly List<PanelButton> _buttons = new();
+    private sealed record PanelButton(RectTransform Rect, GameObject gameObject)
+    {
+        internal Action Handler = () => { };
+    }
+    private readonly Action<Il2CppQuantum.EntityRef> _execute;
+    private readonly Font _font;
+    private int _page;
+    private float _nextRefresh;
+    private bool _visible = true;
+
+    internal NativeArmyPanel(Action install, Action<Il2CppQuantum.EntityRef> execute)
+    {
+        _execute = execute;
+        CreationStage = "create canvas object";
+        _root = new GameObject("Necromancer_ArmyCanvas_v04");
+        UnityEngine.Object.DontDestroyOnLoad(_root);
+        var canvas = _root.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 32000;
+        CreationStage = "canvas scaler";
+        var scaler = _root.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.matchWidthOrHeight = 0.5f;
+        _root.AddComponent<GraphicRaycaster>();
+        // The target build strips EventSystem.current/StandaloneInputModule.
+        // Button hit testing is handled below without adding those unsupported components.
+        CreationStage = "font";
+        _font = Font.CreateDynamicFontFromOSFont("Microsoft YaHei", 20);
+        CreationStage = "launcher button";
+        var launcher = Rect("Launcher", _root.transform, 24, 115, 208, 42);
+        Button(launcher, "死灵军团  [F7]", Toggle);
+        var panel = Rect("ArmyWindow", _root.transform, 24, 166, 550, 666);
+        CreationStage = "panel labels";
+        _window = panel.gameObject;
+        panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
+        Label(Rect("Title", panel, 18, 12, 460, 38), "死灵军团 · 0.4.8 开发版", 26);
+        Button(Rect("Close", panel, 492, 12, 40, 36), "×", Toggle);
+        _status = Label(Rect("Status", panel, 18, 58, 514, 78), "正在等待离线游戏模拟；主菜单中也应能看到本面板。", 18);
+        Button(Rect("Skills", panel, 18, 140, 514, 42), "领取双技能法书：亡者复苏 ＋ 亡灵治疗", install);
+        Label(Rect("Help", panel, 18, 190, 514, 56), "领取后在背包装备新法书，使用原生符文键施法。\n濒死亡灵撤退回血；处死仅移除你选中的单位。", 17);
+        _count = Label(Rect("Count", panel, 18, 250, 514, 28), "已追踪：0  ·  无 Mod 数量上限", 18);
+        for (int i = 0; i < _rowLabels.Length; i++)
+        {
+            int y = 286 + i * 26;
+            _rowLabels[i] = Label(Rect("Row" + i, panel, 18, y, 424, 24), "", 16);
+            _rowButtons[i] = Button(Rect("Execute" + i, panel, 456, y, 76, 24), "处死", () => { });
+            _rowButtons[i].gameObject.SetActive(false);
+        }
+        Button(Rect("Previous", panel, 18, 552, 108, 30), "上一页", () => { _page = Math.Max(0, _page - 1); _nextRefresh = 0; });
+        _pageText = Label(Rect("Page", panel, 140, 552, 270, 30), "1 / 1", 17);
+        Button(Rect("Next", panel, 424, 552, 108, 30), "下一页", () => { _page++; _nextRefresh = 0; });
+        Label(Rect("Footer", panel, 18, 590, 514, 24), "F7：面板 | F8：自动复活 | F6：复活调试", 16);
+        var autoRect = Rect("AutoToggle", panel, 18, 620, 514, 32);
+        Button(autoRect, "", AutoResurrection.Toggle);
+        _autoLabel = Label(Rect("AutoState", autoRect, 8, 0, 498, 32), "自动复活：关闭（你击杀的普通 / 精英 / 小动物）", 17);
+        CreationStage = "complete";
+    }
+
+    internal void Toggle() { _visible = !_visible; _window.SetActive(_visible); }
+
+    internal void Refresh(string status, ArmyController.Row[] rows)
+    {
+        if (Time.unscaledTime < _nextRefresh) return;
+        _nextRefresh = Time.unscaledTime + 0.5f;
+        _status.text = status;
+        _autoLabel.text = "自动复活：" + (AutoResurrection.Enabled ? "开启" : "关闭") + "（你击杀的普通 / 精英 / 小动物）";
+        _count.text = $"已追踪：{rows.Length}  ·  无 Mod 数量上限";
+        var pages = Math.Max(1, (rows.Length + 9) / 10);
+        _page = Math.Clamp(_page, 0, pages - 1);
+        _pageText.text = $"{_page + 1} / {pages}（每页 10 只）";
+        for (int i = 0; i < 10; i++)
+        {
+            int index = _page * 10 + i;
+            var exists = index < rows.Length;
+            _rowButtons[i].gameObject.SetActive(exists);
+            _rowLabels[i].text = exists ? $"◆ 亡灵 #{index + 1}  HP {rows[index].Health}  {(rows[index].Recovering ? "撤退恢复" : "跟随 / 战斗")}" : "";
+            _rowLabels[i].color = exists && rows[index].Recovering ? new Color(1, 0.75f, 0.25f, 1) : new Color(0.35f, 1, 0.65f, 1);
+            _rowButtons[i].Handler = () => { };
+            if (exists)
+            {
+                var entity = rows[index].Entity;
+                _rowButtons[i].Handler = () => _execute(entity);
+            }
+        }
+    }
+
+    private static RectTransform Rect(string name, Transform parent, float x, float y, float width, float height)
+    {
+        var go = new GameObject("Necromancer_" + name);
+        var rect = go.AddComponent<RectTransform>();
+        // The two-argument SetParent overload is a throwing unstripped stub in build 22928553.
+        // The one-argument overload is present; restore the intended local transform explicitly.
+        rect.SetParent(parent);
+        rect.localPosition = Vector3.zero;
+        rect.localRotation = Quaternion.identity;
+        rect.localScale = Vector3.one;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0, 1);
+        rect.anchoredPosition = new Vector2(x, -y);
+        rect.sizeDelta = new Vector2(width, height);
+        return rect;
+    }
+
+    private Text Label(RectTransform rect, string text, int size)
+    {
+        var label = rect.gameObject.AddComponent<Text>();
+        label.font = _font;
+        label.fontSize = size;
+        label.color = new Color(0.91f, 0.94f, 0.94f, 1);
+        label.alignment = TextAnchor.MiddleLeft;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.verticalOverflow = VerticalWrapMode.Truncate;
+        label.raycastTarget = false;
+        label.text = text;
+        return label;
+    }
+
+    private PanelButton Button(RectTransform rect, string text, Action click)
+    {
+        var image = rect.gameObject.AddComponent<Image>();
+        image.color = new Color(0.13f, 0.24f, 0.26f, 1);
+        var button = new PanelButton(rect, rect.gameObject) { Handler = click };
+        _buttons.Add(button);
+        var label = Label(Rect("Label", rect, 8, 0, rect.sizeDelta.x - 16, rect.sizeDelta.y), text, 18);
+        label.alignment = TextAnchor.MiddleCenter;
+        return button;
+    }
+
+    internal void ReadPointer()
+    {
+        if (!UnityEngine.Input.GetMouseButtonDown(0)) return;
+        var point = UnityEngine.Input.mousePosition;
+        for (int i = _buttons.Count - 1; i >= 0; i--)
+        {
+            var button = _buttons[i];
+            if (button.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(button.Rect, new Vector2(point.x, point.y), null))
+            {
+                button.Handler();
+                return;
+            }
+        }
+    }
+
+    public void Dispose() { UnityEngine.Object.Destroy(_root); UnityEngine.Object.Destroy(_font); }
+}

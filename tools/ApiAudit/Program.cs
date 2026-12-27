@@ -1,0 +1,39 @@
+using Mono.Cecil;
+var resolver = new DefaultAssemblyResolver();
+resolver.AddSearchDirectory(args[1]);
+using var module = ModuleDefinition.ReadModule(args[0], new ReaderParameters { AssemblyResolver = resolver });
+var failures = new SortedSet<string>();
+var checkedCalls = new HashSet<string>();
+var unresolved = new SortedSet<string>();
+foreach (var type in module.GetTypes())
+foreach (var method in type.Methods.Where(m => m.HasBody))
+foreach (var ins in method.Body.Instructions)
+{
+    if (ins.Operand is not MethodReference reference || !(reference.DeclaringType.Namespace.StartsWith("UnityEngine") || reference.DeclaringType.Namespace.StartsWith("Il2CppQuantum"))) continue;
+    try
+    {
+        var target = reference.Resolve();
+        if (target == null) { unresolved.Add(reference.FullName); continue; }
+        checkedCalls.Add(target.FullName);
+        // Generated IL2CPP boxed value types appear as managed classes. A native
+        // Frame generic copy into ref T would overwrite its reference temporary.
+        if (reference is GenericInstanceMethod generic
+            && (reference.DeclaringType.Name is "FrameBase" or "FrameThreadSafe")
+            && (reference.Name is "Get" or "TryGet" or "Set" or "GetComponentIterator"))
+            foreach (var argument in generic.GenericArguments)
+            {
+                var typeArgument = argument.Resolve();
+                if (typeArgument != null && !typeArgument.IsValueType)
+                    failures.Add(method.FullName + " -> unsafe Frame generic with managed reference type: " + reference.FullName);
+            }
+        if (target.HasBody && target.Body.Instructions.Any(i => i.Operand is string s && s.Contains("Method unstripping failed")))
+            failures.Add(method.FullName + " -> " + target.FullName);
+        if (target.HasBody && target.Body.Instructions.Any(i => i.OpCode.Name == "newobj" && i.Operand is MethodReference ctor && ctor.DeclaringType.IsPointer))
+            failures.Add(method.FullName + " -> invalid pointer constructor in " + target.FullName);
+    }
+    catch (Exception ex) { unresolved.Add(reference.FullName + " : " + ex.GetType().Name); }
+}
+Console.WriteLine($"Direct Unity/Quantum API targets checked: {checkedCalls.Count}; known invalid stubs/constructors: {failures.Count}; unresolved: {unresolved.Count}");
+foreach (var line in failures) Console.WriteLine("STRIPPED: " + line);
+foreach (var line in unresolved) Console.WriteLine("UNRESOLVED: " + line);
+Environment.ExitCode = failures.Count == 0 && unresolved.Count == 0 ? 0 : 1;
