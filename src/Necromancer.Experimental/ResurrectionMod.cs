@@ -7,7 +7,7 @@ using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.1", "Local Mod Project")]
+[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.2", "Local Mod Project")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 
 namespace Necromancer.Experimental;
@@ -49,6 +49,7 @@ public sealed class ResurrectionMod : MelonMod
             _patches = new HarmonyLib.Harmony("local.necromancer.experimental.build22928553");
             _mod = this;
             NativeHealth.Validate();
+            NativeLayout.Validate(LoggerInstance.Msg);
             LoggerInstance.Msg("Health native invokers resolved; unsafe Frame generic health copies disabled.");
             _patches.Patch(method, postfix: new HarmonyMethod(typeof(ResurrectionMod).GetMethod(nameof(AfterCorpseUpdate), BindingFlags.NonPublic | BindingFlags.Static)));
             _army = new ArmyController(this, _patches);
@@ -57,7 +58,7 @@ public sealed class ResurrectionMod : MelonMod
             AutoResurrection.SetEnabled(_autoEnabled.Value);
             CorpseTracking.Install(this, _patches);
             _ready = true;
-            LoggerInstance.Msg("Build/files verified. Native UGUI panel will appear automatically; F7 toggles it. F6 is a debug revive request. Offline simulation only. Gameplay acceptance pending.");
+            LoggerInstance.Msg("Build/files verified. Compact tabbed panel starts closed; F7 opens it. F6 is a debug revive request. Offline simulation only. Gameplay acceptance pending.");
         }
         catch (Exception error)
         {

@@ -45,6 +45,8 @@
 
 ## 推测与待验证
 
+0.5.2 转储与布局补充：本次 0.5.1 未处理异常的真实堆栈为 ArmyController.TickRoster → Frame.Get<TransformComponent>，传入空实体。确认前序 TryGet<HeroComponent> 使用了包含被生成器截断固定缓冲区的结构：原生 SIZE=3136，生成嵌套 FixedBuffer 只有单字节字段且无 ClassSize，存在越界复制风险。本版删除该调用，以指针同帧读取字段，启动核对允许复制的组件尺寸。ApiAudit 新增递归检测并能拒绝旧 0.5.1 DLL 的具体违规。分析细节见 RELEASE_052.md，尚待游戏运行验收。
+
 0.5.1 辅助接口补充：本机确认 LevelSystem.GetLevel(Frame,EntityRef)；HealMinionsActionData.ApplyHealingToMinions 原生以百分数 0..100 计算最大生命治疗，并叠加 FlatHealAmount；RaisedMinionSystem.MoveTowardPosition 读取 FollowSpeed 构造移动请求。完整签名、RVA 与字段语义证据见 RELEASE_051.md。该版 189 个直接调用目标检查通过，原生效果尚未游戏验收。
 
 2026-12-27 / 0.5.0 补充接口核验：

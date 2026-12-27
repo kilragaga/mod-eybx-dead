@@ -27,6 +27,8 @@ foreach (var ins in method.Body.Instructions)
                 var typeArgument = argument.Resolve();
                 if (typeArgument != null && !typeArgument.IsValueType)
                     failures.Add(method.FullName + " -> unsafe Frame generic with managed reference type: " + reference.FullName);
+                else if (typeArgument != null && HasTruncatedBuffer(typeArgument, new()))
+                    failures.Add(method.FullName + " -> unsafe Frame generic with truncated inline buffer: " + reference.FullName);
             }
         if (target.HasBody && target.Body.Instructions.Any(i => i.Operand is string s && s.Contains("Method unstripping failed")))
             failures.Add(method.FullName + " -> " + target.FullName);
@@ -39,3 +41,15 @@ Console.WriteLine($"Direct Unity/IL2CPP API targets checked: {checkedCalls.Count
 foreach (var line in failures) Console.WriteLine("STRIPPED: " + line);
 foreach (var line in unresolved) Console.WriteLine("UNRESOLVED: " + line);
 Environment.ExitCode = failures.Count == 0 && unresolved.Count == 0 ? 0 : 1;
+
+static bool HasTruncatedBuffer(TypeDefinition type, HashSet<string> visited)
+{
+    if (!visited.Add(type.FullName) || !type.IsValueType || type.IsPrimitive || type.IsEnum) return false;
+    if (type.Name.Contains("FixedBuffer", StringComparison.Ordinal) && type.ClassSize <= 1) return true;
+    foreach (var field in type.Fields.Where(f => !f.IsStatic && !f.FieldType.IsPointer))
+    {
+        var nested = field.FieldType.Resolve();
+        if (nested != null && HasTruncatedBuffer(nested, visited)) return true;
+    }
+    return false;
+}

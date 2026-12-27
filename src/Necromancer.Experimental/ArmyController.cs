@@ -81,7 +81,7 @@ internal sealed partial class ArmyController : IDisposable
             if (_panel == null)
             {
                 _panel = new NativeArmyPanel(() => Interlocked.Exchange(ref _install, 1), command => _commands.Enqueue(command));
-                _mod.Note("NATIVE UGUI army panel created and shown automatically.");
+                _mod.Note("Compact tabbed army panel ready; closed by default. F7 opens management / support / settings.");
             }
             if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _panel.Toggle();
             _names.Refresh(_mod.Note);

@@ -205,14 +205,15 @@ internal sealed partial class ArmyController
         }
         ProcessCommands(frame);
         if (_restoringId == null && now >= _restoreAfter && NativeHealth.TryRead(frame, owner, out var hp, out _) && hp > 0
-            && frame.TryGet<HeroComponent>(owner, out var hero) && !hero.IsRespawning)
+            && ComponentAccess.TryHeroComponent(frame, owner, out var hero) && !hero->IsRespawning)
         {
             var bound = _soldiers.Values.Select(s => s.MemberId).ToHashSet();
             var missing = _ledger.Members.Values.FirstOrDefault(m => !m.Stowed && !bound.Contains(m.Id) && !_restoreFailures.Contains(m.Id)
                 && _restoreRetryAt.GetValueOrDefault(m.Id) <= now);
             if (missing != null) RestoreMember(frame, owner, missing);
         }
-        var ownerPosition = frame.Get<TransformComponent>(owner).Position;
+        if (!frame.TryGet<TransformComponent>(owner, out var ownerPose)) return;
+        var ownerPosition = ownerPose.Position;
         var rows = new List<Row>();
         bindings = _soldiers.Where(p => p.Value.MemberId.Length != 0).ToDictionary(p => p.Value.MemberId, p => p.Key);
         foreach (var member in _ledger.Members.Values.OrderBy(m => m.NpcGuid).ThenBy(m => m.Serial))

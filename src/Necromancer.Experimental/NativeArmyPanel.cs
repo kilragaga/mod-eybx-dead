@@ -17,8 +17,11 @@ internal sealed partial class NativeArmyPanel : IDisposable
     private Text _supportLabel = null!;
     private readonly Image _autoBackground;
     private bool? _displayedAutoState;
-    private readonly Text[] _rowLabels = new Text[10]; // Ten visible rows per UI page, never a minion limit.
-    private readonly PanelButton[] _rowButtons = new PanelButton[10];
+    private const int RowsPerPage = 6; // Visible page size, never a minion limit.
+    private readonly Text[] _rowLabels = new Text[RowsPerPage];
+    private readonly PanelButton[] _rowButtons = new PanelButton[RowsPerPage];
+    private readonly GameObject[] _tabs = new GameObject[3];
+    private readonly Image[] _tabButtons = new Image[3];
     private readonly List<PanelButton> _buttons = new();
     private sealed record PanelButton(RectTransform Rect, GameObject gameObject, bool Modal = false)
     {
@@ -28,7 +31,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
     private readonly Font _font;
     private int _page;
     private float _nextRefresh;
-    private bool _visible = true;
+    private bool _visible;
 
     internal NativeArmyPanel(Action install, Action<ArmyController.Command> command)
     {
@@ -52,40 +55,67 @@ internal sealed partial class NativeArmyPanel : IDisposable
         CreationStage = "font";
         _font = Font.CreateDynamicFontFromOSFont("Microsoft YaHei", 20);
         CreationStage = "launcher button";
-        var launcher = Rect("Launcher", _root.transform, 24, 115, 208, 42);
+        var launcher = Rect("Launcher", _root.transform, 16, 24, 174, 34);
         Button(launcher, "死灵军团  [F7]", Toggle);
-        var panel = Rect("ArmyWindow", _root.transform, 24, 166, 760, 860);
+        var panel = Rect("ArmyWindow", _root.transform, 16, 68, 620, 650);
         CreationStage = "panel labels";
         _window = panel.gameObject;
         panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
-        Label(Rect("Title", panel, 18, 12, 680, 38), "死灵军团 · 0.5.1 开发版", 26);
-        Button(Rect("Close", panel, 700, 12, 40, 36), "×", Toggle);
-        _status = Label(Rect("Status", panel, 18, 58, 714, 58), "正在等待离线游戏模拟；主菜单中也应能看到本面板。", 18);
-        Button(Rect("Skills", panel, 18, 120, 342, 40), "领取复活 / 治疗法书", install);
-        Label(Rect("Help", panel, 18, 168, 714, 48), "点击一行选择亡灵，再使用下方指令。绿色名牌标识己方亡灵。\n长期军团按角色和国度保存；处死会永久移除该成员。", 17);
-        _count = Label(Rect("Count", panel, 18, 218, 714, 28), "已追踪：0  ·  无 Mod 数量上限", 18);
+        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.2", 23);
+        Button(Rect("Close", panel, 568, 10, 36, 32), "×", Toggle);
+        var labels = new[] { "军团管理", "辅助强化", "设置 / 法书" };
+        var pages = new RectTransform[3];
+        for (int i = 0; i < pages.Length; i++)
+        {
+            var tab = i;
+            var button = Button(Rect("Tab" + i, panel, 16 + i * 200, 52, 188, 34), labels[i], () => SelectTab(tab));
+            _tabButtons[i] = button.gameObject.GetComponent<Image>();
+            pages[i] = Rect("TabPage" + i, panel, 0, 98, 620, 490);
+            _tabs[i] = pages[i].gameObject;
+        }
+        var management = pages[0];
+        _count = Label(Rect("Count", management, 16, 0, 588, 26), "已追踪：0  ·  无 Mod 数量上限", 17);
+        Label(Rect("Help", management, 16, 30, 588, 24), "选择成员后下达指令 · 绿色名牌为己方亡灵", 16);
         for (int i = 0; i < _rowLabels.Length; i++)
         {
-            int y = 250 + i * 30;
-            _rowButtons[i] = Button(Rect("Select" + i, panel, 18, y, 714, 28), "", () => { });
-            _rowLabels[i] = Label(Rect("Row" + i, _rowButtons[i].Rect, 8, 0, 698, 28), "", 16);
+            int y = 60 + i * 30;
+            _rowButtons[i] = Button(Rect("Select" + i, management, 16, y, 588, 28), "", () => { });
+            _rowLabels[i] = Label(Rect("Row" + i, _rowButtons[i].Rect, 6, 0, 576, 28), "", 15);
             _rowButtons[i].gameObject.SetActive(false);
         }
-        Button(Rect("Previous", panel, 18, 556, 108, 30), "上一页", () => { _page = Math.Max(0, _page - 1); _nextRefresh = 0; });
-        _pageText = Label(Rect("Page", panel, 140, 556, 460, 30), "1 / 1", 17);
-        Button(Rect("Next", panel, 624, 556, 108, 30), "下一页", () => { _page++; _nextRefresh = 0; });
-        BuildManagement(panel);
-        BuildSupport(panel);
-        Label(Rect("Footer", panel, 18, 774, 714, 24), "F7：面板 | F8：自动复活 | F9：集合点 | F6：调试", 16);
-        var autoRect = Rect("AutoToggle", panel, 18, 808, 714, 32);
+        Button(Rect("Previous", management, 16, 246, 100, 28), "上一页", () => { _page = Math.Max(0, _page - 1); _nextRefresh = 0; });
+        _pageText = Label(Rect("Page", management, 132, 246, 356, 28), "1 / 1", 16);
+        Button(Rect("Next", management, 504, 246, 100, 28), "下一页", () => { _page++; _nextRefresh = 0; });
+        BuildManagement(management);
+        BuildSupport(pages[1]);
+        var settings = pages[2];
+        Label(Rect("SettingsTitle", settings, 16, 0, 588, 32), "法书与军团存档", 22);
+        _status = Label(Rect("Status", settings, 16, 44, 588, 96), "等待离线国度", 18);
+        Button(Rect("Skills", settings, 16, 158, 588, 40), "领取复活 / 治疗法书", install);
+        Label(Rect("SettingsHelp", settings, 16, 216, 588, 174), "领取后在背包装备法书，继续使用原生符文施法。\n\n收起、名字和队长等军团记录按角色与国度保存。\n处死会永久移除成员，收起则保留。\n\nF8 可开关自动复活，下方绿色表示开启。", 18);
+        Label(Rect("Footer", panel, 16, 570, 588, 24), "F7 面板 · F8 自动复活 · F9 集合点", 16);
+        var autoRect = Rect("AutoToggle", panel, 16, 604, 588, 30);
         Button(autoRect, "", () => { AutoResurrection.Toggle(); RefreshAutoState(); });
         _autoBackground = autoRect.gameObject.GetComponent<Image>();
-        _autoLabel = Label(Rect("AutoState", autoRect, 8, 0, 698, 32), "", 17);
+        _autoLabel = Label(Rect("AutoState", autoRect, 8, 0, 572, 30), "", 16);
         RefreshAutoState();
+        SelectTab(0);
+        _window.SetActive(false);
         CreationStage = "complete";
     }
 
     internal void Toggle() { if (_targeting) { EndTargeting(); return; } if (_modalMode != ModalMode.None) FinishModal(false); _visible = !_visible; _window.SetActive(_visible); }
+
+    private void SelectTab(int index)
+    {
+        if (_modalMode != ModalMode.None) FinishModal(false);
+        for (int i = 0; i < _tabs.Length; i++)
+        {
+            _tabs[i].SetActive(i == index);
+            _tabButtons[i].color = i == index ? new Color(.18f, .4f, .3f, 1) : new Color(.09f, .16f, .18f, 1);
+        }
+        _nextRefresh = 0;
+    }
 
     private void RefreshAutoState()
     {
@@ -109,15 +139,15 @@ internal sealed partial class NativeArmyPanel : IDisposable
         _lastRows = rows;
         RefreshSelection(rows);
         _count.text = $"已追踪：{rows.Length}  ·  无 Mod 数量上限";
-        var pages = Math.Max(1, (rows.Length + 9) / 10);
+        var pages = Math.Max(1, (rows.Length + RowsPerPage - 1) / RowsPerPage);
         _page = Math.Clamp(_page, 0, pages - 1);
-        _pageText.text = $"{_page + 1} / {pages}（每页 10 只）";
-        for (int i = 0; i < 10; i++)
+        _pageText.text = $"{_page + 1} / {pages}（每页 {RowsPerPage} 只）";
+        for (int i = 0; i < RowsPerPage; i++)
         {
-            int index = _page * 10 + i;
+            int index = _page * RowsPerPage + i;
             var exists = index < rows.Length;
             _rowButtons[i].gameObject.SetActive(exists);
-            _rowLabels[i].text = exists ? $"{(rows[index].Captain ? "★队长" : "◆")} {ShortName(rows[index].Name)}  HP {rows[index].Health}  {rows[index].State} · {ArmyPolicy.AttackLabel(rows[index].Attack)}" : "";
+            _rowLabels[i].text = exists ? $"{(rows[index].Captain ? "★" : "◆")} {ShortName(rows[index].Name)}  HP {rows[index].Health}  {rows[index].State}" : "";
             _rowLabels[i].color = exists && rows[index].Recovering ? new Color(1, 0.75f, 0.25f, 1) : new Color(0.35f, 1, 0.65f, 1);
             _rowButtons[i].Handler = () => { };
             if (exists)

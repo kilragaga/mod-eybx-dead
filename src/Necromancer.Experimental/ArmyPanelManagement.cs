@@ -32,22 +32,22 @@ internal sealed partial class NativeArmyPanel
 
     private void BuildManagement(RectTransform panel)
     {
-        Button(Rect("Rally", panel, 370, 120, 175, 40), "集合点 [F9]", BeginTargeting);
-        Button(Rect("FollowAll", panel, 555, 120, 177, 40), "全体跟随", () => _command(new(ArmyController.CommandKind.FollowAll, "")));
-        _selection = Label(Rect("Selection", panel, 18, 596, 714, 38), "选择一只亡灵进行管理", 18);
-        Button(Rect("Rename", panel, 18, 640, 132, 36), "改名", () => OpenModal(ModalMode.Rename));
-        Button(Rect("Follow", panel, 160, 640, 132, 36), "跟随作战", () => Send(ArmyController.CommandKind.Follow));
-        Button(Rect("Hold", panel, 302, 640, 132, 36), "原地待命", () => Send(ArmyController.CommandKind.Hold));
-        Button(Rect("Rest", panel, 444, 640, 132, 36), "撤退休整", () => Send(ArmyController.CommandKind.Rest));
-        Button(Rect("Execute", panel, 586, 640, 146, 36), "处死 / 移除", () => OpenModal(ModalMode.Execute));
-        var attack = Button(Rect("AttackMode", panel, 18, 684, 350, 36), "", () => Send(ArmyController.CommandKind.CycleAttack));
-        _attackLabel = Label(Rect("AttackText", attack.Rect, 8, 0, 334, 36), "攻击模式：未选择", 17);
-        var captain = Button(Rect("Captain", panel, 380, 684, 352, 36), "", () => Send(ArmyController.CommandKind.ToggleCaptain));
-        _captainLabel = Label(Rect("CaptainText", captain.Rect, 8, 0, 336, 36), "队长身份：未选择", 17);
-        var stow = Button(Rect("Stow", panel, 18, 728, 230, 36), "", () => Send(ArmyController.CommandKind.ToggleStow));
-        _stowLabel = Label(Rect("StowText", stow.Rect, 8, 0, 214, 36), "收起 / 放出选中亡灵", 17);
-        Button(Rect("StowAll", panel, 260, 728, 230, 36), "全部收起（赶路）", () => _command(new(ArmyController.CommandKind.StowAll, "")));
-        Button(Rect("DeployAll", panel, 502, 728, 230, 36), "全部放出", () => _command(new(ArmyController.CommandKind.DeployAll, "")));
+        _selection = Label(Rect("Selection", panel, 16, 280, 588, 30), "选择一只亡灵进行管理", 17);
+        Button(Rect("Rename", panel, 16, 316, 108, 32), "改名", () => OpenModal(ModalMode.Rename));
+        Button(Rect("Follow", panel, 136, 316, 108, 32), "跟随", () => Send(ArmyController.CommandKind.Follow));
+        Button(Rect("Hold", panel, 256, 316, 108, 32), "待命", () => Send(ArmyController.CommandKind.Hold));
+        Button(Rect("Rest", panel, 376, 316, 108, 32), "休整", () => Send(ArmyController.CommandKind.Rest));
+        Button(Rect("Execute", panel, 496, 316, 108, 32), "处死", () => OpenModal(ModalMode.Execute));
+        var attack = Button(Rect("AttackMode", panel, 16, 356, 288, 32), "", () => Send(ArmyController.CommandKind.CycleAttack));
+        _attackLabel = Label(Rect("AttackText", attack.Rect, 6, 0, 276, 32), "攻击模式：未选择", 16);
+        var captain = Button(Rect("Captain", panel, 316, 356, 288, 32), "", () => Send(ArmyController.CommandKind.ToggleCaptain));
+        _captainLabel = Label(Rect("CaptainText", captain.Rect, 6, 0, 276, 32), "队长身份：未选择", 16);
+        var stow = Button(Rect("Stow", panel, 16, 396, 188, 32), "", () => Send(ArmyController.CommandKind.ToggleStow));
+        _stowLabel = Label(Rect("StowText", stow.Rect, 6, 0, 176, 32), "收起 / 放出选中", 16);
+        Button(Rect("StowAll", panel, 216, 396, 188, 32), "全部收起", () => _command(new(ArmyController.CommandKind.StowAll, "")));
+        Button(Rect("DeployAll", panel, 416, 396, 188, 32), "全部放出", () => _command(new(ArmyController.CommandKind.DeployAll, "")));
+        Button(Rect("Rally", panel, 16, 436, 288, 32), "集合点 [F9]", BeginTargeting);
+        Button(Rect("FollowAll", panel, 316, 436, 288, 32), "全体跟随", () => _command(new(ArmyController.CommandKind.FollowAll, "")));
         _targetHint = Label(Rect("RallyHint", _root.transform, 480, 40, 1000, 70), "点击可行走地面设置集合点；Esc 取消", 24);
         _targetHint.color = new Color(1, 0.86f, 0.3f, 1);
         _targetHint.gameObject.SetActive(false);
@@ -55,15 +55,15 @@ internal sealed partial class NativeArmyPanel
         _rallyMarker.color = new Color(1, 0.86f, 0.3f, 1);
         _rallyMarker.alignment = TextAnchor.MiddleCenter;
         _rallyMarker.gameObject.SetActive(false);
-        var modal = Rect("Editor", panel, 64, 260, 632, 290);
+        var modal = Rect("Editor", panel, 16, 116, 588, 290);
         _editor = modal.gameObject;
         modal.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.07f, 1);
-        _editTitle = Label(Rect("EditTitle", modal, 20, 14, 590, 42), "", 22);
-        _editValue = Label(Rect("EditValue", modal, 20, 66, 590, 66), "", 22);
-        _editHelp = Label(Rect("EditHelp", modal, 20, 138, 590, 66), "", 17);
-        Button(Rect("SaveName", modal, 20, 224, 180, 40), "确认", () => FinishModal(true), true);
-        _clear = Button(Rect("ClearName", modal, 224, 224, 180, 40), "恢复默认名", () => { _editText = ""; _replaceText = false; }, true);
-        Button(Rect("CancelName", modal, 428, 224, 180, 40), "取消", () => FinishModal(false), true);
+        _editTitle = Label(Rect("EditTitle", modal, 16, 14, 556, 42), "", 22);
+        _editValue = Label(Rect("EditValue", modal, 16, 66, 556, 66), "", 20);
+        _editHelp = Label(Rect("EditHelp", modal, 16, 138, 556, 66), "", 16);
+        Button(Rect("SaveName", modal, 16, 224, 172, 40), "确认", () => FinishModal(true), true);
+        _clear = Button(Rect("ClearName", modal, 208, 224, 172, 40), "恢复默认名", () => { _editText = ""; _replaceText = false; }, true);
+        Button(Rect("CancelName", modal, 400, 224, 172, 40), "取消", () => FinishModal(false), true);
         _editor.SetActive(false);
     }
 
@@ -77,7 +77,7 @@ internal sealed partial class NativeArmyPanel
             _selection.text = "选择一只亡灵进行管理";
             _attackLabel.text = "攻击模式：未选择";
             _captainLabel.text = "队长身份：未选择";
-            _stowLabel.text = "收起 / 放出选中亡灵";
+            _stowLabel.text = "收起 / 放出选中";
             if (_modalMode != ModalMode.None && !rows.Any(r => r.MemberId == _editMember)) FinishModal(false);
         }
         else

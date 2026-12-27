@@ -2,6 +2,16 @@ using Il2CppQuantum;
 namespace Necromancer.Experimental;
 internal static class ComponentAccess
 {
+    // The generated HeroComponent fixed buffers lost their native sizes.
+    // Never copy this type by value; inspect only current-frame native fields.
+    internal static unsafe bool TryHeroComponent(Frame frame, EntityRef entity, out HeroComponent* pointer)
+    {
+        var index = ComponentTypeId.GetComponentIndex("HeroComponent");
+        pointer = null;
+        if (index < 0 || !frame.Exists(entity) || !frame.Has(entity, index)) return false;
+        pointer = (HeroComponent*)frame.GetPointer(entity, index);
+        return pointer != null;
+    }
     internal static unsafe bool TryWeaponComponent(Frame frame, EntityRef entity, out WeaponComponent* pointer)
     {
         var index = ComponentTypeId.GetComponentIndex("WeaponComponent");
