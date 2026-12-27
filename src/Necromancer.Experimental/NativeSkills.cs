@@ -113,6 +113,15 @@ internal sealed class NativeSkills
 
     internal bool OwnRaise(RaiseMinionActionData action) => _raiseActions.Contains(action.Guid.ToString());
 
+    internal bool OwnHeal(Frame frame, HealMinionsActionData action)
+    {
+        var rune = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = HealRune })?.TryCast<HeroRuneData>();
+        if (rune?.Actions == null || action.Guid.Value == 0) return false;
+        foreach (var reference in rune.Actions)
+            if (reference.Id.Value == action.Guid.Value) return true;
+        return false;
+    }
+
     internal static RaiseMinionActionData CreateRaise(Frame frame)
     {
         var rune = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = ReviveRune })?.TryCast<HeroRuneData>();

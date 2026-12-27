@@ -14,6 +14,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
     private readonly Text _count;
     private readonly Text _pageText;
     private readonly Text _autoLabel;
+    private Text _supportLabel = null!;
     private readonly Image _autoBackground;
     private bool? _displayedAutoState;
     private readonly Text[] _rowLabels = new Text[10]; // Ten visible rows per UI page, never a minion limit.
@@ -57,7 +58,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         CreationStage = "panel labels";
         _window = panel.gameObject;
         panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
-        Label(Rect("Title", panel, 18, 12, 680, 38), "死灵军团 · 0.5.0 开发版", 26);
+        Label(Rect("Title", panel, 18, 12, 680, 38), "死灵军团 · 0.5.1 开发版", 26);
         Button(Rect("Close", panel, 700, 12, 40, 36), "×", Toggle);
         _status = Label(Rect("Status", panel, 18, 58, 714, 58), "正在等待离线游戏模拟；主菜单中也应能看到本面板。", 18);
         Button(Rect("Skills", panel, 18, 120, 342, 40), "领取复活 / 治疗法书", install);
@@ -74,6 +75,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         _pageText = Label(Rect("Page", panel, 140, 556, 460, 30), "1 / 1", 17);
         Button(Rect("Next", panel, 624, 556, 108, 30), "下一页", () => { _page++; _nextRefresh = 0; });
         BuildManagement(panel);
+        BuildSupport(panel);
         Label(Rect("Footer", panel, 18, 774, 714, 24), "F7：面板 | F8：自动复活 | F9：集合点 | F6：调试", 16);
         var autoRect = Rect("AutoToggle", panel, 18, 808, 714, 32);
         Button(autoRect, "", () => { AutoResurrection.Toggle(); RefreshAutoState(); });
@@ -95,7 +97,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         _autoBackground.color = enabled ? new Color(0.06f, 0.3f, 0.13f, 1f) : new Color(0.17f, 0.18f, 0.2f, 1f);
     }
 
-    internal void Refresh(string status, ArmyController.Row[] rows)
+    internal void Refresh(string status, ArmyController.Row[] rows, string support)
     {
         RefreshAutoState();
         RefreshMarkers(rows);
@@ -103,6 +105,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         if (Time.unscaledTime < _nextRefresh) return;
         _nextRefresh = Time.unscaledTime + 0.5f;
         _status.text = status;
+        _supportLabel.text = support;
         _lastRows = rows;
         RefreshSelection(rows);
         _count.text = $"已追踪：{rows.Length}  ·  无 Mod 数量上限";

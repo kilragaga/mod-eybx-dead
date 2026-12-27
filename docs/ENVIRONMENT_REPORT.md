@@ -45,6 +45,8 @@
 
 ## 推测与待验证
 
+0.5.1 辅助接口补充：本机确认 LevelSystem.GetLevel(Frame,EntityRef)；HealMinionsActionData.ApplyHealingToMinions 原生以百分数 0..100 计算最大生命治疗，并叠加 FlatHealAmount；RaisedMinionSystem.MoveTowardPosition 读取 FollowSpeed 构造移动请求。完整签名、RVA 与字段语义证据见 RELEASE_051.md。该版 189 个直接调用目标检查通过，原生效果尚未游戏验收。
+
 2026-12-27 / 0.5.0 补充接口核验：
 
 - 生成程序集 AiUtils.IsValidTarget 的参数名 / 顺序为 `Frame f, EntityRef attacker, EntityRef target`，目标对应 Harmony `__2`，不是 `__1`。

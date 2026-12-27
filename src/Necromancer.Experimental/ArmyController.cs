@@ -86,7 +86,7 @@ internal sealed partial class ArmyController : IDisposable
             if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _panel.Toggle();
             _names.Refresh(_mod.Note);
             _panel.ReadPointer();
-            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows));
+            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows), Volatile.Read(ref _supportView));
         }
         catch (Exception error)
         {
@@ -155,6 +155,7 @@ internal sealed partial class ArmyController : IDisposable
                 || __1.Proxy.TryGetTeamProxy(out var team) && Protected(team))
             { IgnoreDamage(ref __2); return; }
         }
+        if (army != null) army.SupportDamage(__0, __1, ref __2);
         if (army != null) army.RecordThreat(__0, __1, __2);
         if (army == null || !__0.IsVerified || !Owned(__0, entity) || !NativeHealth.TryRead(__0, entity, out var health, out _)) return;
         if (army._soldiers.TryGetValue(entity, out var protectedSoldier) && protectedSoldier.Recovering)
@@ -162,7 +163,7 @@ internal sealed partial class ArmyController : IDisposable
             IgnoreDamage(ref __2);
             return;
         }
-        if (__2.AmountTaken.RawValue < health - One) return;
+        if (__2.AmountTaken.RawValue <= 0 || __2.AmountTaken.RawValue < health - One) return;
         // ApplyDamage was confirmed to write HP directly. Clamp the final response before that write.
         __2.AmountTaken = Raw(Math.Max(0, health - One));
         if (!army._soldiers.TryGetValue(entity, out var soldier))
@@ -228,6 +229,7 @@ internal sealed partial class ArmyController : IDisposable
         var elapsed = now - army._lastRecovery;
         if (elapsed < One / 4) return;
         army._lastRecovery = now;
+        army.TickSupport(__0, Math.Min(elapsed, One));
         foreach (var pair in army._soldiers.ToArray())
         {
             var entity = pair.Key;

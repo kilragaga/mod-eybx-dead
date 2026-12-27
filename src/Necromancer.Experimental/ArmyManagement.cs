@@ -9,7 +9,7 @@ namespace Necromancer.Experimental;
 
 internal sealed partial class ArmyController
 {
-    internal enum CommandKind { Rename, Follow, Hold, Rest, Execute, Rally, FollowAll, CycleAttack, ToggleCaptain, ToggleStow, StowAll, DeployAll }
+    internal enum CommandKind { Rename, Follow, Hold, Rest, Execute, Rally, FollowAll, CycleAttack, ToggleCaptain, ToggleStow, StowAll, DeployAll, Fury, Ward, Renewal, March }
     internal sealed record Command(CommandKind Kind, string MemberId, string Text = "", Vector3? Target = null);
     private readonly ConcurrentQueue<Command> _commands = new();
     private readonly UnitNameCatalog _names = new();
@@ -37,7 +37,8 @@ internal sealed partial class ArmyController
     {
         var move = AccessTools.DeclaredMethod(typeof(RaisedMinionSystem), "MoveTowardPosition")
             ?? throw new MissingMethodException("RaisedMinionSystem.MoveTowardPosition");
-        patches.Patch(move, prefix: Callback(nameof(ManageDestination)));
+        patches.Patch(move, prefix: Callback(nameof(ManageDestination)), finalizer: Callback(nameof(RestoreMovement)));
+        InstallSupport(patches);
         var poll = AccessTools.DeclaredMethod(typeof(Il2CppMoon.Forsaken.QuantumLocalInputSource), "UpdateQuantumInput", new[] { typeof(Frame) })
             ?? throw new MissingMethodException("QuantumLocalInputSource.UpdateQuantumInput(Frame)");
         patches.Patch(poll, prefix: Callback(nameof(EditingInput)));
@@ -49,8 +50,9 @@ internal sealed partial class ArmyController
         __instance.m_input = default;
         return false;
     }
-    private static void ManageDestination(EntityRef __1, ref FPVector3 __3)
+    private static void ManageDestination(Frame __0, EntityRef __1, ref FPVector3 __3, out MoveScope __state)
     {
+        SupportMovement(__0, __1, out __state);
         var army = _current;
         if (army != null && army._soldiers.TryGetValue(__1, out var state) && army.Holding(state) && !state.Recovering)
             __3 = state.HoldPosition;
@@ -90,6 +92,9 @@ internal sealed partial class ArmyController
     private void ResetManagement()
     {
         PersistDirty();
+        _support.Clear();
+        _supportNotice = "作用于施放时 25 米内已出场的亡灵；同类不叠加";
+        Volatile.Write(ref _supportView, "进入离线国度后可施放军团辅助");
         _ledger = null;
         _profile = _blockedProfile = "";
         _lastOwner = default;
@@ -119,6 +124,7 @@ internal sealed partial class ArmyController
         if (_profile == key && _ledger != null) return true;
         PersistDirty();
         _ledger = null;
+        _support.Clear();
         _profile = "";
         _soldiers.Clear();
         Volatile.Write(ref _rows, Array.Empty<Row>());
@@ -333,6 +339,8 @@ internal sealed partial class ArmyController
     {
         while (_commands.TryDequeue(out var command))
         {
+            if (command.Kind is CommandKind.Fury or CommandKind.Ward or CommandKind.Renewal or CommandKind.March)
+            { CastSupport(frame, command.Kind); continue; }
             if (_ledger != null && command.Kind is CommandKind.StowAll or CommandKind.DeployAll)
             {
                 SetStowed(frame, _ledger.Members.Values.ToArray(), command.Kind == CommandKind.StowAll);
