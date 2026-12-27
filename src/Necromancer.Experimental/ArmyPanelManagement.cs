@@ -13,13 +13,13 @@ internal sealed partial class NativeArmyPanel
     private Text _selection = null!, _editTitle = null!, _editValue = null!, _editHelp = null!, _stowLabel = null!;
     private GameObject _editor = null!;
     private PanelButton _clear = null!;
-    private enum ModalMode { None, Rename, Execute }
+    private enum ModalMode { None, Rename, Execute, RenameSquad, DeleteSquad }
+    private bool IsRenaming => _modalMode is ModalMode.Rename or ModalMode.RenameSquad;
     private ModalMode _modalMode;
     private string _editMember = "", _editText = "";
     private bool _replaceText;
     private bool _wasComposing;
     private IMECompositionMode _previousIme;
-    private float _nextMarkers;
     private bool _targeting;
     private Text _targetHint = null!, _rallyMarker = null!, _attackLabel = null!, _captainLabel = null!;
     private Vector3? _rallyPoint;
@@ -55,7 +55,7 @@ internal sealed partial class NativeArmyPanel
         _rallyMarker.color = new Color(1, 0.86f, 0.3f, 1);
         _rallyMarker.alignment = TextAnchor.MiddleCenter;
         _rallyMarker.gameObject.SetActive(false);
-        var modal = Rect("Editor", panel, 16, 116, 588, 290);
+        var modal = Rect("Editor", _window.transform, 16, 214, 588, 290);
         _editor = modal.gameObject;
         modal.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.07f, 1);
         _editTitle = Label(Rect("EditTitle", modal, 16, 14, 556, 42), "", 22);
@@ -78,7 +78,7 @@ internal sealed partial class NativeArmyPanel
             _attackLabel.text = "攻击模式：未选择";
             _captainLabel.text = "队长身份：未选择";
             _stowLabel.text = "收起 / 放出选中";
-            if (_modalMode != ModalMode.None && !rows.Any(r => r.MemberId == _editMember)) FinishModal(false);
+            if ((_modalMode is ModalMode.Rename or ModalMode.Execute) && !rows.Any(r => r.MemberId == _editMember)) FinishModal(false);
         }
         else
         {
@@ -118,9 +118,14 @@ internal sealed partial class NativeArmyPanel
     private void FinishModal(bool confirm)
     {
         if (_modalMode == ModalMode.None) return;
-        if (confirm) _command(new(_modalMode == ModalMode.Rename ? ArmyController.CommandKind.Rename : ArmyController.CommandKind.Execute,
-            _editMember, _modalMode == ModalMode.Rename ? SoldierNames.Clean(_editText) : ""));
-        if (_modalMode == ModalMode.Rename) UnityEngine.Input.imeCompositionMode = _previousIme;
+        if (confirm)
+        {
+            var kind = _modalMode switch { ModalMode.Rename => ArmyController.CommandKind.Rename,
+                ModalMode.RenameSquad => ArmyController.CommandKind.RenameSquad,
+                ModalMode.DeleteSquad => ArmyController.CommandKind.DeleteSquad, _ => ArmyController.CommandKind.Execute };
+            _command(new(kind, _editMember, IsRenaming ? SoldierNames.Clean(_editText) : ""));
+        }
+        if (IsRenaming) UnityEngine.Input.imeCompositionMode = _previousIme;
         ArmyController.TextEntryActive = false;
         Interlocked.Exchange(ref ArmyController.InputResumeAt, Environment.TickCount64 + 150);
         _modalMode = ModalMode.None;
@@ -131,7 +136,7 @@ internal sealed partial class NativeArmyPanel
     {
         if (_modalMode == ModalMode.None) return;
         if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) { FinishModal(false); return; }
-        if (_modalMode != ModalMode.Rename) return;
+        if (!IsRenaming) return;
         var composing = UnityEngine.Input.compositionString;
         bool control = UnityEngine.Input.GetKey(KeyCode.LeftControl) || UnityEngine.Input.GetKey(KeyCode.RightControl);
         if (control && UnityEngine.Input.GetKeyDown(KeyCode.V))
@@ -154,33 +159,25 @@ internal sealed partial class NativeArmyPanel
         _editValue.text = (_editText.Length == 0 ? "（保存后使用单位名＋序号）" : _editText) + (composing.Length == 0 ? "" : "  [" + composing + "]");
     }
 
-    private void RefreshMarkers(ArmyController.Row[] rows)
+    private sealed record MarkerBinding(ArmyController.Row Row, Text Label);
+    private MarkerBinding[] _markerBindings = Array.Empty<MarkerBinding>();
+    private ArmyController.Row[]? _markerSnapshot;
+    private string _markerSelection = "";
+    private bool _renderingMarkers;
+
+    private void RefreshMarkerContent(ArmyController.Row[] rows)
     {
-        if (Time.unscaledTime < _nextMarkers) return;
-        _nextMarkers = Time.unscaledTime + 0.1f;
-        var camera = Camera.main;
-        foreach (var marker in _markers.Values) marker.gameObject.SetActive(false);
-        _rallyMarker.gameObject.SetActive(false);
-        if (camera == null) return;
+        if (ReferenceEquals(rows, _markerSnapshot) && _markerSelection == _selected) return;
+        _markerSnapshot = rows;
+        _markerSelection = _selected;
         var live = rows.Select(r => r.MemberId).ToHashSet();
         foreach (var stale in _markers.Keys.Where(id => !live.Contains(id)).ToArray())
         { UnityEngine.Object.Destroy(_markers[stale].gameObject); _markers.Remove(stale); }
-        var scale = _canvas.scaleFactor;
-        if (scale <= 0) return;
-        if (_rallyPoint is { } rally)
-        {
-            var p = camera.WorldToScreenPoint(rally + new Vector3(0, 0.3f, 0));
-            if (p.z > 0 && p.x >= 0 && p.x <= Screen.width && p.y >= 0 && p.y <= Screen.height)
-            {
-                _rallyMarker.rectTransform.anchoredPosition = new Vector2(p.x / scale - 120, -(Screen.height - p.y) / scale);
-                _rallyMarker.gameObject.SetActive(true);
-            }
-        }
+        foreach (var marker in _markers.Values) marker.gameObject.SetActive(false);
+        var bindings = new List<MarkerBinding>();
         foreach (var row in rows)
         {
-            if (!row.Present || row.Distance > 80) continue; // Presentation culling only; never deletes army members.
-            var screen = camera.WorldToScreenPoint(row.Position + new Vector3(0, 2.4f, 0));
-            if (screen.z <= 0 || screen.x < 0 || screen.x > Screen.width || screen.y < 0 || screen.y > Screen.height) continue;
+            if (!row.Present || row.Distance > 80) continue; // Display culling, no army limit.
             if (!_markers.TryGetValue(row.MemberId, out var label))
             {
                 var rect = Rect("UndeadName", _markerLayer, 0, 0, 320, 30);
@@ -190,13 +187,54 @@ internal sealed partial class NativeArmyPanel
                 outline.effectColor = new Color(0, 0, 0, 0.95f);
                 outline.effectDistance = new Vector2(1, -1);
                 _markers.Add(row.MemberId, label);
+                label.gameObject.SetActive(false);
             }
-            label.rectTransform.anchoredPosition = new Vector2(screen.x / scale - 160, -(Screen.height - screen.y) / scale);
-            label.text = (row.Captain ? "[亡灵队长] " : "[亡灵] ") + row.Name;
+            label.text = SoldierNames.Prefix(row.Captain) + row.Name + (row.Phased ? " · 虚化" : "");
             label.color = row.MemberId == _selected ? new Color(1, 0.85f, 0.3f, 1)
-                : row.Recovering ? new Color(1, 0.65f, 0.3f, 1) : new Color(0.35f, 1, 0.55f, 1);
-            label.gameObject.SetActive(true);
+                : row.Recovering ? new Color(1, 0.65f, 0.3f, 1) : row.Phased ? new Color(.4f, .85f, 1, 1) : new Color(0.35f, 1, 0.55f, 1);
+            bindings.Add(new(row, label));
         }
+        _markerBindings = bindings.ToArray();
+    }
+
+    // Canvas callback runs after camera movement. Never project the 2 Hz roster position.
+    private void RenderMarkers()
+    {
+        if (_renderingMarkers || _disposed) return;
+        _renderingMarkers = true;
+        try
+        {
+            var camera = Camera.main;
+            var scale = _canvas.scaleFactor;
+            foreach (var binding in _markerBindings)
+            {
+                var visible = false;
+                if (camera != null && scale > 0 && NativeEntityViews.TryPosition(binding.Row.Entity, out var position))
+                {
+                    var screen = camera.WorldToScreenPoint(position + new Vector3(0, 2.4f, 0));
+                    visible = screen.z > 0 && screen.x >= 0 && screen.x <= Screen.width && screen.y >= 0 && screen.y <= Screen.height;
+                    if (visible) binding.Label.rectTransform.anchoredPosition = new Vector2(screen.x / scale - 160, -(Screen.height - screen.y) / scale);
+                }
+                if (binding.Label.gameObject.activeSelf != visible) binding.Label.gameObject.SetActive(visible);
+            }
+            var rallyVisible = false;
+            if (camera != null && scale > 0 && _rallyPoint is { } rally)
+            {
+                var p = camera.WorldToScreenPoint(rally + new Vector3(0, 0.3f, 0));
+                rallyVisible = p.z > 0 && p.x >= 0 && p.x <= Screen.width && p.y >= 0 && p.y <= Screen.height;
+                if (rallyVisible) _rallyMarker.rectTransform.anchoredPosition = new Vector2(p.x / scale - 120, -(Screen.height - p.y) / scale);
+            }
+            if (_rallyMarker.gameObject.activeSelf != rallyVisible) _rallyMarker.gameObject.SetActive(rallyVisible);
+        }
+        catch (Exception error)
+        {
+            // Never let a managed exception escape the native Canvas callback.
+            Canvas.willRenderCanvases -= _renderMarkers;
+            foreach (var marker in _markers.Values) marker.gameObject.SetActive(false);
+            _rallyMarker.gameObject.SetActive(false);
+            MelonLoader.MelonLogger.Warning("Army nameplate rendering disabled: " + error.Message);
+        }
+        finally { _renderingMarkers = false; }
     }
 
     private void BeginTargeting()

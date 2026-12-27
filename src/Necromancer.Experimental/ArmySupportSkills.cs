@@ -41,7 +41,8 @@ internal sealed partial class ArmyController
     {
         if (!TryOwner(frame, out var owner) || !frame.IsVerified || !NativeHealth.TryRead(frame, owner, out var hp, out _) || hp <= 0) return;
         var skill = command switch
-        { CommandKind.Fury => ArmySupport.Fury, CommandKind.Ward => ArmySupport.Ward, CommandKind.Renewal => ArmySupport.Renewal, _ => ArmySupport.March };
+        { CommandKind.Fury => ArmySupport.Fury, CommandKind.Ward => ArmySupport.Ward, CommandKind.Renewal => ArmySupport.Renewal,
+            CommandKind.Phase => ArmySupport.Phase, _ => ArmySupport.March };
         var now = frame.TimeSinceStart.RawValue;
         if (_support.CooldownLeft(skill, now) > 0)
         { _supportNotice = SupportRules.Name(skill) + "尚在冷却"; return; }
@@ -51,6 +52,7 @@ internal sealed partial class ArmyController
             && NativeHealth.TryRead(frame, p.Key, out var health, out _) && health > 0).Select(p => p.Value.MemberId).ToArray();
         if (!_support.TryCast(skill, now, OwnerLevel(frame, owner), recipients))
         { _supportNotice = "25 米内没有可以接受增益的出场亡灵"; return; }
+        if (skill == ArmySupport.Phase) TickPhase(frame);
         _supportNotice = $"{SupportRules.Name(skill)}已施放：{recipients.Length} 只亡灵";
         _mod.Note(_supportNotice);
     }
@@ -83,6 +85,7 @@ internal sealed partial class ArmyController
     {
         if (!TryOwner(frame, out var owner) || !frame.IsVerified) return;
         var now = frame.TimeSinceStart.RawValue;
+        TickPhase(frame);
         if (NativeHealth.TryRead(frame, owner, out var heroHealth, out _) && heroHealth > 0)
             foreach (var pair in _soldiers)
             {
@@ -104,7 +107,27 @@ internal sealed partial class ArmyController
             + $"狂热：伤害 +{SupportRules.FuryPercent(level):0.#}% · {Timer(ArmySupport.Fury)}\n"
             + $"庇护：承伤 -{SupportRules.WardPercent(level):0.#}% · {Timer(ArmySupport.Ward)}\n"
             + $"滋养：每秒回血 {SupportRules.RenewalPercent(level):0.##}% · {Timer(ArmySupport.Renewal)}\n"
-            + $"行军：跟随速度 +35% · {Timer(ArmySupport.March)}\n" + _supportNotice);
+            + $"行军：跟随速度 +35% · {Timer(ArmySupport.March)}\n"
+            + $"虚化：穿过奴仆 / 停战 · {Timer(ArmySupport.Phase)}\n" + _supportNotice);
+    }
+
+    private static unsafe void StopPhaseAttacks(Frame frame, EntityRef entity)
+    {
+        if (ComponentAccess.TryAiControllerComponent(frame, entity, out var ai)) ai->UnsetAttackTarget(frame);
+        if (ComponentAccess.TryActionComponent(frame, entity, out var action)) action->AbortAll(frame);
+    }
+    private void TickPhase(Frame frame)
+    {
+        foreach (var pair in _soldiers)
+        {
+            if (!Owned(frame, pair.Key)) continue;
+            var state = pair.Value;
+            state.Phased = _support.Active(ArmySupport.Phase, state.MemberId, frame.TimeSinceStart.RawValue, out _);
+            if (state.Phased) StopPhaseAttacks(frame, pair.Key);
+            var ghost = SupportRules.GhostRequired(state.Recovering, state.Phased);
+            if (ghost || state.ColliderEnabled != null)
+                NativeRecoveryCollision.SetGhost(frame, pair.Key, ref state.ColliderEnabled, ghost);
+        }
     }
 
     private readonly record struct MoveScope(bool Changed, FP Speed);

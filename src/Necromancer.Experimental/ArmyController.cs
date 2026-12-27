@@ -29,6 +29,7 @@ internal sealed partial class ArmyController : IDisposable
         internal FPVector3 HoldPosition;
         internal bool Marching;
         internal bool Recovering;
+        internal bool Phased;
         internal bool ReachedSafety;
         internal FPVector3 Origin;
         internal FPVector3 Destination;
@@ -39,7 +40,7 @@ internal sealed partial class ArmyController : IDisposable
         internal int FormationSlot;
     }
     internal sealed record Row(string MemberId, string Name, string Health, string State,
-        bool Present, Vector3 Position, float Distance, bool Recovering, AttackMode Attack, bool Captain, bool Stowed = false);
+        bool Present, Vector3 Position, float Distance, bool Recovering, AttackMode Attack, bool Captain, bool Stowed = false, EntityRef Entity = default, bool Phased = false);
 
     internal ArmyController(ResurrectionMod mod, HarmonyLib.Harmony patches)
     {
@@ -47,6 +48,7 @@ internal sealed partial class ArmyController : IDisposable
         _skills = new NativeSkills(mod);
         _current = this;
         InstallManagement(patches);
+        NativeEntityViews.Install(patches);
         Bind(typeof(Frame.FrameEvents), "RaisedMinionSpawned", nameof(Spawned), false);
         Bind(typeof(DamageResolverSystem), "ApplyDamage", nameof(BeforeDamage), true);
         Bind(typeof(RaisedMinionSystem), "Update", nameof(AfterMinionUpdate), false);
@@ -81,16 +83,18 @@ internal sealed partial class ArmyController : IDisposable
             if (_panel == null)
             {
                 _panel = new NativeArmyPanel(() => Interlocked.Exchange(ref _install, 1), command => _commands.Enqueue(command));
-                _mod.Note("Compact tabbed army panel ready; closed by default. F7 opens management / support / settings.");
+                _mod.Note("Compact army panel ready; F7 opens management / support / squads / settings. Panel captures offline gameplay input.");
             }
             if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _panel.Toggle();
             _names.Refresh(_mod.Note);
             _panel.ReadPointer();
-            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows), Volatile.Read(ref _supportView));
+            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows), Volatile.Read(ref _supportView), Volatile.Read(ref _squadRows));
         }
         catch (Exception error)
         {
             _uiError = true;
+            _panel?.Dispose();
+            _panel = null;
             _mod.Note("Native UGUI failed at " + NativeArmyPanel.CreationStage + ": " + error);
         }
     }
@@ -115,6 +119,7 @@ internal sealed partial class ArmyController : IDisposable
             Reset();
             _game = frame.Game.Pointer;
         }
+        _skills.Discover(frame);
         if (Interlocked.Exchange(ref _install, 0) != 0) _skills.Install(frame, owner);
         TickRoster(frame, owner);
     }
@@ -149,7 +154,7 @@ internal sealed partial class ArmyController : IDisposable
         var entity = __1.HitEntity;
         if (army != null && __0.IsVerified && __0.Game != null && __0.Game.IsOffline)
         {
-            bool Protected(EntityRef source) => army._soldiers.TryGetValue(source, out var state) && state.Recovering && Owned(__0, source);
+            bool Protected(EntityRef source) => army._soldiers.TryGetValue(source, out var state) && (state.Recovering || state.Phased) && Owned(__0, source);
             if (__1.Proxy.TryGetProxyOfType(ProxyTypeFlags.Enemy, out var enemy) && Protected(enemy)
                 || __1.Proxy.TryGetMainProxy(out var main) && Protected(main)
                 || __1.Proxy.TryGetTeamProxy(out var team) && Protected(team))
@@ -158,7 +163,7 @@ internal sealed partial class ArmyController : IDisposable
         if (army != null) army.SupportDamage(__0, __1, ref __2);
         if (army != null) army.RecordThreat(__0, __1, __2);
         if (army == null || !__0.IsVerified || !Owned(__0, entity) || !NativeHealth.TryRead(__0, entity, out var health, out _)) return;
-        if (army._soldiers.TryGetValue(entity, out var protectedSoldier) && protectedSoldier.Recovering)
+        if (army._soldiers.TryGetValue(entity, out var protectedSoldier) && (protectedSoldier.Recovering || protectedSoldier.Phased))
         {
             IgnoreDamage(ref __2);
             return;
@@ -187,7 +192,7 @@ internal sealed partial class ArmyController : IDisposable
 
     private static bool ValidTarget(EntityRef __2, ref bool __result)
     {
-        if (_current?._soldiers.TryGetValue(__2, out var soldier) == true && soldier.Recovering)
+        if (_current?._soldiers.TryGetValue(__2, out var soldier) == true && (soldier.Recovering || soldier.Phased))
         { __result = false; return false; }
         return true;
     }
@@ -245,7 +250,7 @@ internal sealed partial class ArmyController : IDisposable
             var safe = !danger || (transform.Position - threat).SqrMagnitude.RawValue >= 100 * One;
             if ((decimal)health / maximum >= 0.8m && safe)
             {
-                NativeRecoveryCollision.SetGhost(__0, entity, ref state.ColliderEnabled, false);
+                NativeRecoveryCollision.SetGhost(__0, entity, ref state.ColliderEnabled, state.Phased);
                 state.Recovering = false;
                 state.ReachedSafety = false;
                 raised->MaxDistanceBeforeTeleport = army.Holding(state) ? Raw(1000000 * One) : state.FollowTeleportDistance;
@@ -289,12 +294,16 @@ internal sealed partial class ArmyController : IDisposable
         return __exception;
     }
 
-    private static void OriginalNpc(RaiseMinionActionData __instance, Frame __0, EntityRef __1, out bool? __state)
+    private static unsafe bool OriginalNpc(RaiseMinionActionData __instance, Frame __0, EntityRef __1, RaiseMinionInstanceData* __2, out bool? __state)
     {
         __state = null;
-        if (_current?._skills.OwnRaise(__instance) != true || !NativeSkills.Local(__0, __1)) return;
+        if (_current?._skills.OwnRaise(__instance) != true || !NativeSkills.Local(__0, __1)) return true;
+        if (__2 == null || !__0.TryGet<CorpseMarkerComponent>(__2->TargetCorpseEntity, out var corpse)) return false;
+        var npc = __0.InstanceDataStorage.Get(corpse.OriginalNpcData);
+        if (npc == null || !EnemySupport.Supports(npc.EnemyType)) return false;
         __state = __instance.UseCorpseNpcType;
         __instance.UseCorpseNpcType = true;
+        return true;
     }
     private static Exception? RestoreNpc(RaiseMinionActionData __instance, bool? __state, Exception? __exception)
     {
@@ -307,6 +316,7 @@ internal sealed partial class ArmyController : IDisposable
         Reset();
         _store.Flush();
         _panel?.Dispose();
+        NativeEntityViews.Clear();
         _current = null;
     }
 }

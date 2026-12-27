@@ -1,6 +1,6 @@
 namespace Necromancer.Experimental;
 
-internal enum ArmySupport { Fury, Ward, Renewal, March }
+internal enum ArmySupport { Fury, Ward, Renewal, March, Phase }
 
 internal static class SupportRules
 {
@@ -12,11 +12,12 @@ internal static class SupportRules
     internal static decimal FuryPercent(int level) => Math.Min(50m, 25m + (Level(level) - 1) * .5m);
     internal static decimal WardPercent(int level) => Math.Min(35m, 20m + (Level(level) - 1) * .25m);
     internal static decimal RenewalPercent(int level) => Math.Min(2.5m, 1.5m + (Level(level) - 1) * .02m);
-    internal static int Duration(ArmySupport skill) => skill == ArmySupport.Renewal ? 10 : 20;
+    internal static int Duration(ArmySupport skill) => skill switch { ArmySupport.Renewal => 10, ArmySupport.Phase => 8, _ => 20 };
+    internal static bool GhostRequired(bool recovering, bool phased) => recovering || phased;
     internal static int Cooldown(ArmySupport skill) => skill switch
-    { ArmySupport.Fury => 35, ArmySupport.Ward => 40, _ => 30 };
+    { ArmySupport.Fury => 35, ArmySupport.Ward => 40, ArmySupport.Phase => 20, _ => 30 };
     internal static string Name(ArmySupport skill) => skill switch
-    { ArmySupport.Fury => "军团狂热", ArmySupport.Ward => "白骨庇护", ArmySupport.Renewal => "灵魂滋养", _ => "亡者行军" };
+    { ArmySupport.Fury => "军团狂热", ArmySupport.Ward => "白骨庇护", ArmySupport.Renewal => "灵魂滋养", ArmySupport.Phase => "虚化让道", _ => "亡者行军" };
     internal static long ScaleDamage(long raw, bool fury, bool ward, int furyLevel, int wardLevel)
     {
         if (raw <= 0) return raw;

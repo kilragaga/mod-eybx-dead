@@ -9,22 +9,32 @@ internal sealed class UnitNameCatalog
 {
     private readonly ConcurrentDictionary<long, string> _names = new();
     private float _next;
-    private bool _failed;
+    private bool _warned;
+    private int _loggedCount;
     internal string Get(long guid, string fallback) => _names.TryGetValue(guid, out var name) ? name : fallback;
-    // Asset/localization/Unity access is kept on the presentation thread.
+    // Read the NPC's own Chinese resource fields instead of depending on current
+    // display-language fallback (some NPC messages otherwise resolve to English).
     internal void Refresh(Action<string> log)
     {
-        if (_failed || Time.unscaledTime < _next) return;
+        if (Time.unscaledTime < _next) return;
         _next = Time.unscaledTime + 10;
-        try
+        foreach (var asset in Resources.FindObjectsOfTypeAll<NpcDataAsset>())
         {
-            foreach (var asset in Resources.FindObjectsOfTypeAll<NpcDataAsset>())
+            if (asset == null) continue;
+            try
             {
-                if (asset == null) continue;
-                var name = LocalizedMessageExtensions.GetText(asset.LocalizedName, "");
-                if (!string.IsNullOrWhiteSpace(name)) _names[asset.AssetGuid.Value] = SoldierNames.Clean(name);
+                var message = asset.LocalizedName;
+                if (message == null) continue;
+                var name = SoldierNames.LocalizedBaseName(message.SimplifiedChinese, message.TraditionalChinese,
+                    LocalizedMessageExtensions.GetText(message, ""));
+                if (name.Length != 0) _names[asset.AssetGuid.Value] = name;
+            }
+            catch (Exception error)
+            {
+                if (!_warned) { _warned = true; log("NPC Chinese name unavailable for one asset; catalog will retry: " + error.Message); }
             }
         }
-        catch (Exception error) { _failed = true; log("NPC localized name catalog unavailable; using source names: " + error.Message); }
+        if (_names.Count != _loggedCount)
+        { _loggedCount = _names.Count; log("NPC localized name catalog entries: " + _loggedCount); }
     }
 }

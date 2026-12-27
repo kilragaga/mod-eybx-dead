@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.5.3</Version>
+    <Version>0.5.4</Version>
     <GameDirectory Condition="'$(GameDirectory)' == ''">C:\SteamLibrary\steamapps\common\NoRestForTheWicked</GameDirectory>
   </PropertyGroup>
   <ItemGroup>

@@ -9,7 +9,8 @@ namespace Necromancer.Experimental;
 
 internal sealed partial class ArmyController
 {
-    internal enum CommandKind { Rename, Follow, Hold, Rest, Execute, Rally, FollowAll, CycleAttack, ToggleCaptain, ToggleStow, StowAll, DeployAll, Fury, Ward, Renewal, March }
+    internal enum CommandKind { Rename, Follow, Hold, Rest, Execute, Rally, FollowAll, CycleAttack, ToggleCaptain, ToggleStow, StowAll, DeployAll, Fury, Ward, Renewal, March, Phase, CreateSquad, RenameSquad, DeleteSquad, ToggleSquadMember, ActivateSquad }
+    private SquadRecord[] _squadRows = Array.Empty<SquadRecord>();
     internal sealed record Command(CommandKind Kind, string MemberId, string Text = "", Vector3? Target = null);
     private readonly ConcurrentQueue<Command> _commands = new();
     private readonly UnitNameCatalog _names = new();
@@ -31,6 +32,8 @@ internal sealed partial class ArmyController
     private readonly Dictionary<EntityRef, long> _threats = new();
     internal static volatile bool TextEntryActive;
     internal static volatile bool TargetingActive;
+    internal static volatile bool PanelActive;
+    internal static volatile bool UiInputBlocked;
     internal static long InputResumeAt;
 
     private void InstallManagement(HarmonyLib.Harmony patches)
@@ -45,7 +48,7 @@ internal sealed partial class ArmyController
     }
     private static bool EditingInput(Il2CppMoon.Forsaken.QuantumLocalInputSource __instance, Frame __0)
     {
-        if ((!TextEntryActive && !TargetingActive && Environment.TickCount64 > Interlocked.Read(ref InputResumeAt))
+        if ((!PanelActive && !UiInputBlocked && !TextEntryActive && !TargetingActive && Environment.TickCount64 > Interlocked.Read(ref InputResumeAt))
             || __0.Game == null || !__0.Game.IsOffline) return true;
         __instance.m_input = default;
         return false;
@@ -60,7 +63,7 @@ internal sealed partial class ArmyController
     private bool Holding(Soldier state) => _ledger?.Members.TryGetValue(state.MemberId, out var member) == true
         && member.Order != SoldierOrder.Follow;
     private AttackMode Mode(Soldier state) => _ledger?.Members.TryGetValue(state.MemberId, out var member) == true ? member.Attack : AttackMode.Active;
-    private bool Passive(Soldier state) => state.Recovering || state.Marching || Mode(state) == AttackMode.Passive;
+    private bool Passive(Soldier state) => state.Recovering || state.Phased || state.Marching || Mode(state) == AttackMode.Passive;
     private bool AllowsTarget(Frame frame, Soldier state, EntityRef target) => !Passive(state)
         && (Mode(state) == AttackMode.Active || _threats.TryGetValue(target, out var until) && until >= frame.TimeSinceStart.RawValue);
     private void RecordThreat(Frame frame, Damage damage, DamageResponse response)
@@ -96,6 +99,7 @@ internal sealed partial class ArmyController
         _supportNotice = "作用于施放时 25 米内已出场的亡灵；同类不叠加";
         Volatile.Write(ref _supportView, "进入离线国度后可施放军团辅助");
         _ledger = null;
+        Volatile.Write(ref _squadRows, Array.Empty<SquadRecord>());
         _profile = _blockedProfile = "";
         _lastOwner = default;
         _restoringId = null;
@@ -161,6 +165,7 @@ internal sealed partial class ArmyController
         var now = frame.TimeSinceStart.RawValue;
         if (now - _lastSnapshot < One / 2 && _commands.IsEmpty) return;
         _lastSnapshot = now;
+        if (_ledger.RefreshDefaultNames(_names.Get)) SaveRoster();
         bool ownerChanged = _lastOwner.Raw != 0 && _lastOwner.Raw != owner.Raw;
         foreach (var pair in _soldiers.ToArray())
         {
@@ -228,15 +233,16 @@ internal sealed partial class ArmyController
             }
             var healthText = NativeHealth.TryRead(frame, entity, out var health, out var maximum)
                 ? $"{health / (double)One:0}/{maximum / (double)One:0}" : "读取中";
-            var status = state.Recovering ? "撤退恢复" : member.Order == SoldierOrder.Rally ? "集合驻守" : member.Order == SoldierOrder.Hold ? "原地待命" : "跟随";
+            var status = state.Recovering ? "撤退恢复" : state.Phased ? "虚化让道" : member.Order == SoldierOrder.Rally ? "集合驻守" : member.Order == SoldierOrder.Hold ? "原地待命" : "跟随";
             var p = transform.Position;
             state.Marching = member.Order == SoldierOrder.Rally && (p - state.HoldPosition).SqrMagnitude.RawValue > 4 * One;
             rows.Add(new(member.Id, name, healthText, status, true,
-                new Vector3(p.X.AsFloat, p.Y.AsFloat, p.Z.AsFloat), (p - ownerPosition).Magnitude.AsFloat, state.Recovering, member.Attack, member.Captain));
+                new Vector3(p.X.AsFloat, p.Y.AsFloat, p.Z.AsFloat), (p - ownerPosition).Magnitude.AsFloat, state.Recovering, member.Attack, member.Captain, Entity: entity, Phased: state.Phased));
         }
         _persistenceStatus = _store.LastError == null ? $"长期军团：{_ledger.Members.Count} 只（死亡 / 重进后恢复）"
             : "军团保存失败：本次变更尚未落盘，请查看日志";
         Volatile.Write(ref _rows, rows.ToArray());
+        Volatile.Write(ref _squadRows, _ledger.Squads.Values.Select(s => s with { Members = s.Members.ToArray() }).ToArray());
         PersistDirty();
         _freshSpawns.RemoveWhere(entity => !frame.Exists(entity));
     }
@@ -295,7 +301,7 @@ internal sealed partial class ArmyController
         try
         {
             var npc = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = member.NpcGuid })?.TryCast<NpcData>();
-            if (npc == null || !EnemySupport.Supports(npc.EnemyType)) throw new InvalidOperationException("Saved NPC resource is unavailable or excluded.");
+            if (npc == null || !EnemySupport.CanRestore(npc.EnemyType)) throw new InvalidOperationException("Saved NPC resource is unavailable or excluded.");
             NpcDataRef reference;
             try { reference = frame.InstanceDataStorage.Lookup(npc); }
             catch (Il2CppInterop.Runtime.Il2CppException error) when (error.Message.Contains("InstanceDataLookupException", StringComparison.Ordinal))
@@ -340,7 +346,17 @@ internal sealed partial class ArmyController
     {
         while (_commands.TryDequeue(out var command))
         {
-            if (command.Kind is CommandKind.Fury or CommandKind.Ward or CommandKind.Renewal or CommandKind.March)
+            if (_ledger != null && command.Kind is CommandKind.CreateSquad or CommandKind.RenameSquad or CommandKind.DeleteSquad or CommandKind.ToggleSquadMember or CommandKind.ActivateSquad)
+            {
+                if (command.Kind == CommandKind.CreateSquad) _ledger.CreateSquad();
+                else if (command.Kind == CommandKind.RenameSquad) _ledger.RenameSquad(command.MemberId, command.Text);
+                else if (command.Kind == CommandKind.DeleteSquad) _ledger.Squads.Remove(command.MemberId);
+                else if (command.Kind == CommandKind.ToggleSquadMember) _ledger.ToggleSquadMember(command.MemberId, command.Text);
+                else if (_ledger.SquadStowPlan(command.MemberId) is { } plan) ApplyStowPlan(frame, plan);
+                SaveRoster();
+                continue;
+            }
+            if (command.Kind is CommandKind.Fury or CommandKind.Ward or CommandKind.Renewal or CommandKind.March or CommandKind.Phase)
             { CastSupport(frame, command.Kind); continue; }
             if (_ledger != null && command.Kind is CommandKind.StowAll or CommandKind.DeployAll)
             {
@@ -372,7 +388,7 @@ internal sealed partial class ArmyController
             if (command.Kind == CommandKind.Execute)
             {
                 if (state != null && Owned(frame, entity)) { frame.Events.DespawnMinion(entity); frame.Destroy(entity); _soldiers.Remove(entity); }
-                _ledger.Members.Remove(member.Id);
+                _ledger.RemoveMember(member.Id);
                 _restoreFailures.Remove(member.Id);
                 SaveRoster();
                 _mod.Note("Player explicitly removed permanent army member: " + member.Id);
@@ -404,17 +420,27 @@ internal sealed partial class ArmyController
     }
 
     private void SetStowed(Frame frame, IEnumerable<MemberRecord> members, bool stowed)
+        => ApplyStowPlan(frame, members.ToDictionary(m => m.Id, _ => stowed, StringComparer.Ordinal));
+
+    private void ApplyStowPlan(Frame frame, Dictionary<string, bool> plan)
     {
         if (_ledger == null) return;
         var originals = new List<MemberRecord>();
         var bound = _soldiers.Where(p => p.Value.MemberId.Length != 0).ToDictionary(p => p.Value.MemberId, p => p.Key);
-        foreach (var member in members)
+        foreach (var entry in plan)
         {
+            if (!_ledger.Members.TryGetValue(entry.Key, out var member)) continue;
+            var stowed = entry.Value;
             if (member.Stowed == stowed) continue;
             var ratio = member.StoredHealthRatio;
             if (stowed && bound.TryGetValue(member.Id, out var live) && Owned(frame, live))
             {
-                if (!NativeHealth.TryRead(frame, live, out var hp, out var max)) continue;
+                if (!NativeHealth.TryRead(frame, live, out var hp, out var max))
+                {
+                    foreach (var original in originals) _ledger.Members[original.Id] = original;
+                    _persistenceStatus = "收起 / 编队切换未完成：成员血量尚未就绪";
+                    return;
+                }
                 ratio = (long)Math.Clamp((decimal)hp * One / max, 0, One);
             }
             originals.Add(member);
@@ -429,8 +455,7 @@ internal sealed partial class ArmyController
             _persistenceStatus = "收起 / 放出未完成：军团存档写入失败";
             return;
         }
-        if (stowed)
-            foreach (var member in originals)
+        foreach (var member in originals.Where(m => plan[m.Id]))
                 if (bound.TryGetValue(member.Id, out var live) && Owned(frame, live))
                 { frame.Events.DespawnMinion(live); frame.Destroy(live); _soldiers.Remove(live); }
         // Deploy uses the existing single-member reconstruction queue, never a second spawn path.

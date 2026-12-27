@@ -7,6 +7,14 @@ internal static class SupportTests
         const long one = SupportRules.One;
         int count = 0;
         void Check(bool value, string name) { if (!value) throw new Exception(name); count++; Console.WriteLine("PASS " + name); }
+        Check(SupportRules.Duration(ArmySupport.Phase) == 8 && SupportRules.Cooldown(ArmySupport.Phase) == 20, "phase uses eight seconds duration and twenty seconds cooldown");
+        var phase = new SupportTimers();
+        Check(phase.TryCast(ArmySupport.Phase, 0, 1, new[] { "guard" }) && phase.Active(ArmySupport.Phase, "guard", 8 * one - 1, out _)
+            && !phase.Active(ArmySupport.Phase, "outsider", one, out _), "phase affects only the deployed recipients captured at cast time");
+        Check(!phase.Active(ArmySupport.Phase, "guard", 8 * one, out _) && !phase.TryCast(ArmySupport.Phase, 8 * one, 1, new[] { "guard" })
+            && phase.TryCast(ArmySupport.Phase, 20 * one, 1, new[] { "guard" }), "phase expires without allowing repeated clicks to bypass cooldown");
+        Check(SupportRules.GhostRequired(true, false) && SupportRules.GhostRequired(false, true)
+            && SupportRules.GhostRequired(true, true) && !SupportRules.GhostRequired(false, false), "phase expiry cannot restore collision while death recovery still requires ghosting");
         Check(SupportRules.HealPercent(1) == 12m && SupportRules.HealFlat(1) == 20 * one,
             "level-one heal provides 12 percent plus 20 health");
         Check(SupportRules.HealPercent(20) > SupportRules.HealPercent(10) && SupportRules.HealFlat(20) > SupportRules.HealFlat(10),

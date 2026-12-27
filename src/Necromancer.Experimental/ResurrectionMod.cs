@@ -7,7 +7,7 @@ using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.3", "Local Mod Project")]
+[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.4", "Local Mod Project")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 
 namespace Necromancer.Experimental;
@@ -149,7 +149,7 @@ public sealed class ResurrectionMod : MelonMod
         var npc = frame.InstanceDataStorage.Get(marker.OriginalNpcData);
         if (npc == null || !EnemySupport.Supports(npc.EnemyType))
         {
-            LoggerInstance.Warning("Supported types: Normal, Elite, Critters. Giant, Boss and PlotEnemy are skipped.");
+            LoggerInstance.Warning("Supported types: Normal, Elite. Critters, Giant, Boss and PlotEnemy are skipped.");
             return;
         }
         var instance = new RaiseMinionInstanceData { TargetCorpseEntity = corpse, SpawnPosition = position };

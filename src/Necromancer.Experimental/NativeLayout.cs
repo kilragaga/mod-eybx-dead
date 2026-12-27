@@ -14,6 +14,8 @@ internal static class NativeLayout
         Match<HumanoidEnemyComponent>(HumanoidEnemyComponent.SIZE);
         Match<CorpseMarkerComponent>(CorpseMarkerComponent.SIZE);
         Match<TeamComponent>(TeamComponent.SIZE);
+        // Native CostEntry offsets: Mode=0, Amount(FP)=8, total aligned size=16.
+        Match<Il2Cpp.CostEntry>(16);
         log($"Native component copy sizes checked. HeroComponent managed={Marshal.SizeOf<HeroComponent>()}, native={HeroComponent.SIZE}; hero access uses current-frame pointers, never generic copies.");
     }
     private static void Match<T>(int native) where T : struct

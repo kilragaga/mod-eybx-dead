@@ -39,6 +39,16 @@ internal sealed class NativeSkills
                 {
                     raise = true;
                     _raiseActions.Add(action.Guid.ToString());
+                    // Change the real startup/affordability cost source, including existing books.
+                    // No replacement item and no large-struct-return Harmony patch.
+                    var entries = new Il2CppSystem.Collections.Generic.List<Il2Cpp.CostEntry>();
+                    entries.Add(new Il2Cpp.CostEntry { Mode = Il2Cpp.CostMode.Flat,
+                        Amount = Il2CppPhoton.Deterministic.FP.FromRaw(20L * 65536) });
+                    action.Cost = new Il2Cpp.MultiHeroActionCostHelper { Costs = new[] {
+                        new Il2Cpp.HeroActionCostHelper { Resource = Il2Cpp.ResourceType.Focus, Entries = entries } } };
+                    action.AdditionalCost = new Il2Cpp.MultiHeroActionCostHelper {
+                        Costs = Array.Empty<Il2Cpp.HeroActionCostHelper>() };
+                    _mod.Note("Resurrection rune base focus cost set to 20; native affordability/payment use the same cost data.");
                 }
                 if (action.TryCast<HealMinionsActionData>() != null) heal = true;
             }

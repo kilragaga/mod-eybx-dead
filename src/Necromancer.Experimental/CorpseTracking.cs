@@ -7,7 +7,7 @@ namespace Necromancer.Experimental;
 internal static class CorpseTracking
 {
     private sealed record Snapshot(FPVector3 Position, long Time, HumanoidEnemyComponent Equipment, bool HasEquipment,
-        NpcDataRef Npc, AssetRefTeamData Team, bool Critter, TransformComponent Transform);
+        NpcDataRef Npc, AssetRefTeamData Team);
     private static readonly Dictionary<EntityRef, Snapshot> Dead = new();
     private static readonly Dictionary<EntityRef, EntityRef> CorpseByDead = new();
     private static readonly Dictionary<EntityRef, Snapshot> DataByCorpse = new();
@@ -43,8 +43,7 @@ internal static class CorpseTracking
         var npcRef = __0.InstanceDataStorage.Lookup(npc);
         if (npcRef.IsDefault) return;
         var team = __0.TryGet<TeamComponent>(__1, out var actualTeam) ? actualTeam.Data : npc.TeamData;
-        Dead[__1] = new Snapshot(pose.Position, __0.TimeSinceStart.RawValue, equipment, hasEquipment, npcRef, team,
-            npc.EnemyType == EnemyType.Critters, pose);
+        Dead[__1] = new Snapshot(pose.Position, __0.TimeSinceStart.RawValue, equipment, hasEquipment, npcRef, team);
         _mod?.Note($"Death captured: entity={__1}, type={npc.EnemyType}, humanoid={hasEquipment}");
         var hasHero = __2.Proxy.TryGetProxyOfType(ProxyTypeFlags.Hero, out var hero);
         var hasMain = __2.Proxy.TryGetMainProxy(out var main);
@@ -72,18 +71,6 @@ internal static class CorpseTracking
     private static void MatchCorpse(Frame __0, EntityRef __1)
     {
         if (!Dead.TryGetValue(__1, out var snapshot)) return;
-        // Native OnNpcDied deliberately returns early for Critters. Create a separate marker entity
-        // using the same verified component data model; never reanimate the destroyed actor itself.
-        if (snapshot.Critter)
-        {
-            var markerEntity = __0.Create();
-            __0.Set(markerEntity, snapshot.Transform);
-            __0.Set(markerEntity, new CorpseMarkerComponent { OriginalNpcData = snapshot.Npc,
-                OriginalTeam = snapshot.Team, DeathTime = FP.FromRaw(snapshot.Time), IsConsumed = false });
-            CorpseByDead[__1] = markerEntity;
-            DataByCorpse[markerEntity] = snapshot;
-            _mod?.Note($"Created critter corpse marker: dead={__1}, marker={markerEntity}");
-        }
         foreach (var pair in __0.GetComponentIterator<CorpseMarkerComponent>())
         {
             if (DataByCorpse.ContainsKey(pair.Entity) || !__0.TryGet<CorpseMarkerComponent>(pair.Entity, out var marker)

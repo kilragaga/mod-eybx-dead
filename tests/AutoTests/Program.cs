@@ -11,6 +11,21 @@ void Corpse(int dead, int marker, EnemyType type = EnemyType.Normal) { CorpseTra
 void Kill(int id) => AutoResurrection.RecordPlayerKill(frame, new(id));
 void Signal(int dead, int credited) => typeof(AutoResurrection).GetMethod("Killed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, new object[] { new Frame.FrameSignals { _f = frame }, new EntityRef(dead), new EntityRef(credited) });
 
+Check(SoldierNames.Prefix(false) == "[亡灵奴仆] " && SoldierNames.Prefix(true) == "[亡灵奴仆队长] ", "slave and captain nameplate prefixes are distinct");
+Check(SoldierNames.LocalizedBaseName("强盗", "強盜", "Bandit") == "强盗", "NPC simplified Chinese overrides English display fallback");
+Check(SoldierNames.LocalizedBaseName("", "強盜", "Bandit") == "強盜", "NPC traditional Chinese is used when simplified text is absent");
+Check(SoldierNames.LocalizedBaseName(null, " ", "Bandit") == "Bandit", "missing Chinese keeps source identity rather than inventing a translation");
+var gate = new PanelInputGate();
+Check(!gate.Observe(false, false, 0), "closed panel leaves gameplay input available");
+Check(gate.Observe(true, false, 10), "open panel blocks keyboard and pointer gameplay commands");
+Check(gate.Observe(false, true, 1000), "closing panel while holding click keeps gameplay blocked");
+Check(gate.Observe(false, true, 5000), "held close click cannot attack after a fixed timeout");
+Check(gate.Observe(false, false, 5010), "release starts a short input grace interval");
+Check(gate.Observe(false, false, 5159), "release frame cannot leak an attack command");
+Check(!gate.Observe(false, false, 5160), "gameplay resumes after release and grace interval");
+Check(gate.Observe(true, false, 5200), "reopening captures gameplay input again");
+Check(gate.Observe(false, false, 5300) && !gate.Observe(false, false, 5450), "keyboard close resumes after grace without a pointer click");
+
 Reset(); Corpse(1, 11); Kill(1); Kill(1); Signal(1, 99); AutoResurrection.Tick(frame); AutoResurrection.Tick(frame);
 Check(RaiseMinionActionData.Calls.Count == 1, "duplicate death and kill signals spawn once");
 Reset(); Kill(1); Kill(2); Corpse(2, 12); AutoResurrection.Tick(frame); AutoResurrection.Tick(frame);
@@ -33,9 +48,11 @@ Reset(); Corpse(1, 11); CorpseTracking.Blocked.Add(new(1)); Signal(1, 99); AutoR
 Check(RaiseMinionActionData.Calls.Count == 0, "ordinary minion death credit overrides a hero-credited kill signal");
 Reset(); Corpse(1, 11); AutoResurrection.SetEnabled(false); Signal(1, 88); AutoResurrection.Tick(frame);
 Check(RaiseMinionActionData.Calls.Count == 0, "global auto-revive switch also disables captain recruitment");
+Check(!EnemySupport.Supports(EnemyType.Critters), "new critter resurrection is excluded");
+Check(EnemySupport.CanRestore(EnemyType.Critters), "existing saved critter companions remain deployable");
 foreach (var type in Enum.GetValues<EnemyType>()) {
     Reset(); Corpse(1, 11, type); Kill(1); AutoResurrection.Tick(frame);
-    Check(RaiseMinionActionData.Calls.Count == (EnemySupport.Supports(type) ? 1 : 0), "enemy support " + type);
+    Check(RaiseMinionActionData.Calls.Count == (type is EnemyType.Normal or EnemyType.Elite ? 1 : 0), "enemy support " + type);
 }
 Reset(); Corpse(1, 11); frame.Markers[new(11)].IsConsumed = true; Kill(1); AutoResurrection.Tick(frame);
 Check(RaiseMinionActionData.Calls.Count == 0, "already consumed corpse is ignored");

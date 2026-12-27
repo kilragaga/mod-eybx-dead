@@ -73,7 +73,7 @@ internal static class AutoResurrection
         if (corpse.IsConsumed || !frame.TryGet<TransformComponent>(corpseEntity, out var transform)) return;
         var npc = frame.InstanceDataStorage.Get(corpse.OriginalNpcData);
         if (npc == null || !EnemySupport.Supports(npc.EnemyType))
-        { _mod?.Note("Auto revive: enemy type excluded; Normal, Elite and Critters are enabled."); return; }
+        { _mod?.Note("Auto revive: enemy type excluded; only Normal and Elite are enabled."); return; }
         _action ??= NativeSkills.CreateRaise(frame);
         var instance = new RaiseMinionInstanceData { TargetCorpseEntity = corpseEntity, SpawnPosition = transform.Position };
         CorpseTracking.Prepare(owner, corpseEntity);

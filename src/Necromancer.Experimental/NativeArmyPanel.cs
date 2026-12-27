@@ -20,18 +20,22 @@ internal sealed partial class NativeArmyPanel : IDisposable
     private const int RowsPerPage = 6; // Visible page size, never a minion limit.
     private readonly Text[] _rowLabels = new Text[RowsPerPage];
     private readonly PanelButton[] _rowButtons = new PanelButton[RowsPerPage];
-    private readonly GameObject[] _tabs = new GameObject[3];
-    private readonly Image[] _tabButtons = new Image[3];
+    private readonly GameObject[] _tabs = new GameObject[4];
+    private readonly Image[] _tabButtons = new Image[4];
     private readonly List<PanelButton> _buttons = new();
     private sealed record PanelButton(RectTransform Rect, GameObject gameObject, bool Modal = false)
     {
         internal Action Handler = () => { };
+        internal Text Label = null!;
     }
     private readonly Action<ArmyController.Command> _command;
     private readonly Font _font;
     private int _page;
     private float _nextRefresh;
     private bool _visible;
+    private bool _disposed;
+    private readonly PanelInputGate _inputGate = new();
+    private readonly Canvas.WillRenderCanvases _renderMarkers;
 
     internal NativeArmyPanel(Action install, Action<ArmyController.Command> command)
     {
@@ -61,14 +65,14 @@ internal sealed partial class NativeArmyPanel : IDisposable
         CreationStage = "panel labels";
         _window = panel.gameObject;
         panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
-        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.3", 23);
+        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.4", 23);
         Button(Rect("Close", panel, 568, 10, 36, 32), "×", Toggle);
-        var labels = new[] { "军团管理", "辅助强化", "设置 / 法书" };
-        var pages = new RectTransform[3];
+        var labels = new[] { "军团管理", "辅助强化", "亡灵编队", "设置 / 法书" };
+        var pages = new RectTransform[4];
         for (int i = 0; i < pages.Length; i++)
         {
             var tab = i;
-            var button = Button(Rect("Tab" + i, panel, 16 + i * 200, 52, 188, 34), labels[i], () => SelectTab(tab));
+            var button = Button(Rect("Tab" + i, panel, 16 + i * 148, 52, 144, 34), labels[i], () => SelectTab(tab));
             _tabButtons[i] = button.gameObject.GetComponent<Image>();
             pages[i] = Rect("TabPage" + i, panel, 0, 98, 620, 490);
             _tabs[i] = pages[i].gameObject;
@@ -88,7 +92,8 @@ internal sealed partial class NativeArmyPanel : IDisposable
         Button(Rect("Next", management, 504, 246, 100, 28), "下一页", () => { _page++; _nextRefresh = 0; });
         BuildManagement(management);
         BuildSupport(pages[1]);
-        var settings = pages[2];
+        BuildSquads(pages[2]);
+        var settings = pages[3];
         Label(Rect("SettingsTitle", settings, 16, 0, 588, 32), "法书与军团存档", 22);
         _status = Label(Rect("Status", settings, 16, 44, 588, 96), "等待离线国度", 18);
         Button(Rect("Skills", settings, 16, 158, 588, 40), "领取复活 / 治疗法书", install);
@@ -101,10 +106,27 @@ internal sealed partial class NativeArmyPanel : IDisposable
         RefreshAutoState();
         SelectTab(0);
         _window.SetActive(false);
+        _renderMarkers = (Action)RenderMarkers;
+        Canvas.willRenderCanvases += _renderMarkers;
         CreationStage = "complete";
     }
 
-    internal void Toggle() { if (_targeting) { EndTargeting(); return; } if (_modalMode != ModalMode.None) FinishModal(false); _visible = !_visible; _window.SetActive(_visible); }
+    internal void Toggle()
+    {
+        if (_targeting) { EndTargeting(); return; }
+        if (_modalMode != ModalMode.None) FinishModal(false);
+        _visible = !_visible;
+        ArmyController.PanelActive = _visible;
+        ArmyController.UiInputBlocked = true;
+        _window.SetActive(_visible);
+        ObserveInputCapture();
+    }
+
+    private void ObserveInputCapture()
+    {
+        ArmyController.UiInputBlocked = _inputGate.Observe(_visible || _targeting || _modalMode != ModalMode.None,
+            UnityEngine.Input.GetMouseButton(0) || UnityEngine.Input.GetMouseButton(1) || UnityEngine.Input.GetMouseButton(2), Environment.TickCount64);
+    }
 
     private void SelectTab(int index)
     {
@@ -122,20 +144,21 @@ internal sealed partial class NativeArmyPanel : IDisposable
         var enabled = AutoResurrection.Enabled;
         if (_displayedAutoState == enabled) return;
         _displayedAutoState = enabled;
-        _autoLabel.text = "自动复活：" + (enabled ? "开启" : "关闭") + "  [F8]（普通 / 精英 / 小动物）";
+        _autoLabel.text = "自动复活：" + (enabled ? "开启" : "关闭") + "  [F8]（普通 / 精英）";
         _autoLabel.color = enabled ? new Color(0.4f, 1f, 0.55f, 1f) : new Color(0.68f, 0.7f, 0.73f, 1f);
         _autoBackground.color = enabled ? new Color(0.06f, 0.3f, 0.13f, 1f) : new Color(0.17f, 0.18f, 0.2f, 1f);
     }
 
-    internal void Refresh(string status, ArmyController.Row[] rows, string support)
+    internal void Refresh(string status, ArmyController.Row[] rows, string support, SquadRecord[] squads)
     {
         RefreshAutoState();
-        RefreshMarkers(rows);
+        RefreshMarkerContent(rows);
         ReadNameInput();
         if (Time.unscaledTime < _nextRefresh) return;
         _nextRefresh = Time.unscaledTime + 0.5f;
         _status.text = status;
         _supportLabel.text = support;
+        RefreshSquads(rows, squads);
         _lastRows = rows;
         RefreshSelection(rows);
         _count.text = $"已追踪：{rows.Length}  ·  无 Mod 数量上限";
@@ -197,14 +220,22 @@ internal sealed partial class NativeArmyPanel : IDisposable
         var button = new PanelButton(rect, rect.gameObject, modal) { Handler = click };
         _buttons.Add(button);
         var label = Label(Rect("Label", rect, 8, 0, rect.sizeDelta.x - 16, rect.sizeDelta.y), text, 18);
+        button.Label = label;
         label.alignment = TextAnchor.MiddleCenter;
         return button;
     }
 
     internal void ReadPointer()
     {
+        try { ReadPointerCore(); }
+        finally { ObserveInputCapture(); }
+    }
+
+    private void ReadPointerCore()
+    {
         if (_modalMode == ModalMode.None && UnityEngine.Input.GetKeyDown(KeyCode.F9)) BeginTargeting();
         if (_targeting) { ReadRallyTarget(); return; }
+        if (_visible && _modalMode == ModalMode.None && UnityEngine.Input.GetKeyDown(KeyCode.Escape)) { Toggle(); return; }
         if (!UnityEngine.Input.GetMouseButtonDown(0)) return;
         var point = UnityEngine.Input.mousePosition;
         for (int i = _buttons.Count - 1; i >= 0; i--)
@@ -218,5 +249,15 @@ internal sealed partial class NativeArmyPanel : IDisposable
         }
     }
 
-    public void Dispose() { if (_targeting) EndTargeting(); FinishModal(false); UnityEngine.Object.Destroy(_root); UnityEngine.Object.Destroy(_font); }
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Canvas.willRenderCanvases -= _renderMarkers;
+        if (_targeting) EndTargeting();
+        FinishModal(false);
+        ArmyController.PanelActive = ArmyController.UiInputBlocked = false;
+        UnityEngine.Object.Destroy(_root);
+        UnityEngine.Object.Destroy(_font);
+    }
 }
