@@ -113,6 +113,19 @@ internal sealed class NativeSkills
 
     internal bool OwnRaise(RaiseMinionActionData action) => _raiseActions.Contains(action.Guid.ToString());
 
+    internal static RaiseMinionActionData CreateRaise(Frame frame)
+    {
+        var rune = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = ReviveRune })?.TryCast<HeroRuneData>();
+        if (rune?.Actions != null)
+            foreach (var reference in rune.Actions)
+            {
+                var source = frame.FindAsset<ActionData>(reference.Id)?.TryCast<RaiseMinionActionData>();
+                if (source != null)
+                    return new RaiseMinionActionData { UseCorpseNpcType = true, ApplyTintOverlay = true, TintColor = source.TintColor };
+            }
+        throw new InvalidOperationException("Native resurrection style unavailable; generation deferred rather than using a different minion appearance.");
+    }
+
     internal static bool Local(Frame frame, EntityRef owner)
     {
         var game = frame.Game;

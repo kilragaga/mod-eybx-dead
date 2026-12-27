@@ -45,6 +45,14 @@
 
 ## 推测与待验证
 
+2026-12-27 / 0.5.0 补充接口核验：
+
+- 生成程序集 AiUtils.IsValidTarget 的参数名 / 顺序为 `Frame f, EntityRef attacker, EntityRef target`，目标对应 Harmony `__2`，不是 `__1`。
+- PhysicsColliderComponent 在管理侧是引用包装，不能使用 Frame.Get / TryGet 泛型复制。其原生值显式 il2cpp_value_box 后可读取 Colliders 句柄，同帧 ResolveList 得到碰撞体列表。
+- PhysicsCollider 为可直接读写的值类型，包含 QBoolean Enabled。恢复期间逐项保存 / 关闭 / 还原 Enabled，不缓存列表或组件指针，不改共享资源。
+- 原生 MaskColliders(Frame,EntityRef,int)（RVA 0x5C74000）反汇编确认按位写列表元素 Enabled；为避免其整数位宽与强制开启原本关闭项的问题，本版不使用固定掩码，改按实际列表长度记录。
+- HealthComponent.SetAmount(Frame,EntityRef,FP) 与现有 Heal 一样通过生成 MethodInfo 与当前未装箱组件指针调用，应用收起前血量比例。以上仅是接口和内存布局证据，游戏内全部攻击、投射物、地形碰撞行为尚待确认。
+
 - 原生 RaisedMinion 系统可能覆盖大部分跟随与战斗需求；存在接口不等于游戏内行为通过。
 - 原生生成流程设置专用 team 并建立 owner 数据；是否所有近战/投射物/区域伤害均正确识别盟友，待实测。
 - 尸体有效期、生成失败时消费标记、跨场景和主人死亡后的生命周期需单独验证。

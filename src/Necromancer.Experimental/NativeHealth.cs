@@ -16,6 +16,7 @@ internal static class NativeHealth
     private static readonly IntPtr Amount = Method("NativeMethodInfoPtr_get_Amount_Public_get_FP_0");
     private static readonly IntPtr Maximum = Method("NativeMethodInfoPtr_get_MaxAmount_Public_get_FP_0");
     private static readonly IntPtr Heal = Method("NativeMethodInfoPtr_Heal_Public_FP_Frame_EntityRef_FP_0");
+    private static readonly IntPtr SetAmount = Method("NativeMethodInfoPtr_SetAmount_Public_FP_Frame_EntityRef_FP_0");
     internal static void Validate()
     {
         if (Amount == IntPtr.Zero || Maximum == IntPtr.Zero || Heal == IntPtr.Zero)
@@ -67,6 +68,19 @@ internal static class NativeHealth
         args[2] = &amount;
         var exception = IntPtr.Zero;
         IL2CPP.il2cpp_runtime_invoke(Heal, pointer, args, ref exception);
+        Il2CppException.RaiseExceptionIfNecessary(exception);
+    }
+
+    internal static unsafe void ApplyRatio(Frame frame, EntityRef entity, long ratio)
+    {
+        if (!TryRead(frame, entity, out _, out var maximum)) return;
+        var pointer = Pointer(frame, entity);
+        if (pointer == IntPtr.Zero) return;
+        var amount = FP.FromRaw(Math.Max(1, (long)((decimal)maximum * Math.Clamp(ratio, 0, 65536) / 65536)));
+        void** args = stackalloc void*[3];
+        args[0] = (void*)frame.Pointer; args[1] = &entity; args[2] = &amount;
+        var exception = IntPtr.Zero;
+        IL2CPP.il2cpp_runtime_invoke(SetAmount, pointer, args, ref exception);
         Il2CppException.RaiseExceptionIfNecessary(exception);
     }
 }

@@ -39,7 +39,7 @@ internal static class AutoResurrection
     {
         var frame = __instance._f;
         if (!frame.IsVerified || frame.Game == null || !frame.Game.IsOffline) return;
-        var local = NativeSkills.Local(frame, __1);
+        var local = NativeSkills.Local(frame, __1) || ArmyController.IsCaptain(frame, __1);
         _mod?.Note($"Kill signal: dead={__0}, credited={__1}, local={local}, auto={Enabled}.");
         if (local) Enqueue(frame, __0, "OnEnemyKilled");
     }
@@ -56,6 +56,7 @@ internal static class AutoResurrection
         var key = Work.Dequeue();
         if (!Pending.TryGetValue(key, out var deadline)) return;
         var candidate = new KeyValuePair<EntityRef, long>(key, deadline);
+        if (CorpseTracking.IsAutoBlocked(key)) { Pending.Remove(key); return; }
         var corpseEntity = CorpseTracking.Resolve(candidate.Key);
         if (!corpseEntity.IsValid || !frame.TryGet<CorpseMarkerComponent>(corpseEntity, out var corpse))
         {
@@ -73,7 +74,7 @@ internal static class AutoResurrection
         var npc = frame.InstanceDataStorage.Get(corpse.OriginalNpcData);
         if (npc == null || !EnemySupport.Supports(npc.EnemyType))
         { _mod?.Note("Auto revive: enemy type excluded; Normal, Elite and Critters are enabled."); return; }
-        _action ??= new RaiseMinionActionData { UseCorpseNpcType = true, ApplyTintOverlay = false };
+        _action ??= NativeSkills.CreateRaise(frame);
         var instance = new RaiseMinionInstanceData { TargetCorpseEntity = corpseEntity, SpawnPosition = transform.Position };
         CorpseTracking.Prepare(owner, corpseEntity);
         try

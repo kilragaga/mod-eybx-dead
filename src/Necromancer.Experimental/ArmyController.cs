@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Necromancer.Experimental;
 
-internal sealed class ArmyController : IDisposable
+internal sealed partial class ArmyController : IDisposable
 {
     private static ArmyController? _current;
     private readonly ResurrectionMod _mod;
@@ -24,19 +24,29 @@ internal sealed class ArmyController : IDisposable
     private const long One = 65536;
     private sealed class Soldier
     {
+        internal string MemberId = "";
+        internal FP FollowTeleportDistance;
+        internal FPVector3 HoldPosition;
+        internal bool Marching;
         internal bool Recovering;
         internal bool ReachedSafety;
         internal FPVector3 Origin;
         internal FPVector3 Destination;
         internal FP OldTeleportDistance;
+        internal bool[]? ColliderEnabled;
+        internal EntityRef LastThreat;
+        internal long RecoveryStarted;
+        internal int FormationSlot;
     }
-    internal sealed record Row(EntityRef Entity, string Health, bool Recovering);
+    internal sealed record Row(string MemberId, string Name, string Health, string State,
+        bool Present, Vector3 Position, float Distance, bool Recovering, AttackMode Attack, bool Captain, bool Stowed = false);
 
     internal ArmyController(ResurrectionMod mod, HarmonyLib.Harmony patches)
     {
         _mod = mod;
         _skills = new NativeSkills(mod);
         _current = this;
+        InstallManagement(patches);
         Bind(typeof(Frame.FrameEvents), "RaisedMinionSpawned", nameof(Spawned), false);
         Bind(typeof(DamageResolverSystem), "ApplyDamage", nameof(BeforeDamage), true);
         Bind(typeof(RaisedMinionSystem), "Update", nameof(AfterMinionUpdate), false);
@@ -70,12 +80,13 @@ internal sealed class ArmyController : IDisposable
         {
             if (_panel == null)
             {
-                _panel = new NativeArmyPanel(() => Interlocked.Exchange(ref _install, 1), entity => _executions.Enqueue(entity));
+                _panel = new NativeArmyPanel(() => Interlocked.Exchange(ref _install, 1), command => _commands.Enqueue(command));
                 _mod.Note("NATIVE UGUI army panel created and shown automatically.");
             }
             if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _panel.Toggle();
+            _names.Refresh(_mod.Note);
             _panel.ReadPointer();
-            _panel.Refresh(_skills.Status, Volatile.Read(ref _rows));
+            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows));
         }
         catch (Exception error)
         {
@@ -87,6 +98,7 @@ internal sealed class ArmyController : IDisposable
     internal void Reset()
     {
         _soldiers.Clear();
+        ResetManagement();
         _skills.Reset();
         _rows = Array.Empty<Row>();
         _game = IntPtr.Zero;
@@ -104,32 +116,7 @@ internal sealed class ArmyController : IDisposable
             _game = frame.Game.Pointer;
         }
         if (Interlocked.Exchange(ref _install, 0) != 0) _skills.Install(frame, owner);
-        while (_executions.TryDequeue(out var entity))
-        {
-            if (!Owned(frame, entity)) continue;
-            // Explicit player request: despawn this exact versioned entity, without death loot.
-            frame.Events.DespawnMinion(entity);
-            frame.Destroy(entity);
-            _soldiers.Remove(entity);
-            _mod.Note($"Player execution request removed owned minion {entity}.");
-        }
-        var time = frame.TimeSinceStart.RawValue;
-        if (time - _lastSnapshot < One / 2) return;
-        _lastSnapshot = time;
-        // The event may precede ownership attachment, and a world reset clears the cache.
-        // Reconcile only this component set twice a second, rather than relying on one event.
-        foreach (var pair in frame.GetComponentIterator<RaisedMinionComponent>())
-            if (Owned(frame, pair.Entity) && _soldiers.TryAdd(pair.Entity, new Soldier()))
-                _mod.Note($"Army roster registered owned minion {pair.Entity}.");
-        var rows = new List<Row>();
-        foreach (var entity in _soldiers.Keys.ToArray())
-        {
-            if (!Owned(frame, entity)) { _soldiers.Remove(entity); continue; }
-            if (NativeHealth.TryRead(frame, entity, out var health, out var maximum))
-                rows.Add(new Row(entity, $"{health / (double)One:0}/{maximum / (double)One:0}", _soldiers[entity].Recovering));
-            else rows.Add(new Row(entity, "读取中", _soldiers[entity].Recovering));
-        }
-        Volatile.Write(ref _rows, rows.ToArray());
+        TickRoster(frame, owner);
     }
 
     private static bool TryOwner(Frame frame, out EntityRef owner)
@@ -150,15 +137,31 @@ internal sealed class ArmyController : IDisposable
     private static void Spawned(Frame.FrameEvents __instance, EntityRef __0)
     {
         var army = _current;
-        if (army == null || !Owned(__instance._f, __0)) return;
-        army._soldiers.TryAdd(__0, new Soldier());
+        if (army == null || !__instance._f.IsVerified) return;
+        // Owner may not yet be attached at this event. Reconcile on the next tick.
+        if (army._captureRestoreSpawn && army._restoringId != null) army._restoreEntity = __0;
+        else army._freshSpawns.Add(__0);
     }
 
     private static void BeforeDamage(Frame __0, ref Damage __1, ref DamageResponse __2)
     {
         var army = _current;
         var entity = __1.HitEntity;
+        if (army != null && __0.IsVerified && __0.Game != null && __0.Game.IsOffline)
+        {
+            bool Protected(EntityRef source) => army._soldiers.TryGetValue(source, out var state) && state.Recovering && Owned(__0, source);
+            if (__1.Proxy.TryGetProxyOfType(ProxyTypeFlags.Enemy, out var enemy) && Protected(enemy)
+                || __1.Proxy.TryGetMainProxy(out var main) && Protected(main)
+                || __1.Proxy.TryGetTeamProxy(out var team) && Protected(team))
+            { IgnoreDamage(ref __2); return; }
+        }
+        if (army != null) army.RecordThreat(__0, __1, __2);
         if (army == null || !__0.IsVerified || !Owned(__0, entity) || !NativeHealth.TryRead(__0, entity, out var health, out _)) return;
+        if (army._soldiers.TryGetValue(entity, out var protectedSoldier) && protectedSoldier.Recovering)
+        {
+            IgnoreDamage(ref __2);
+            return;
+        }
         if (__2.AmountTaken.RawValue < health - One) return;
         // ApplyDamage was confirmed to write HP directly. Clamp the final response before that write.
         __2.AmountTaken = Raw(Math.Max(0, health - One));
@@ -166,28 +169,54 @@ internal sealed class ArmyController : IDisposable
             army._soldiers[entity] = soldier = new Soldier();
         if (soldier.Recovering) return;
         soldier.Recovering = true;
+        soldier.RecoveryStarted = __0.TimeSinceStart.RawValue;
         if (__0.TryGet<RaisedMinionComponent>(entity, out var raised)) soldier.OldTeleportDistance = raised.MaxDistanceBeforeTeleport;
         if (__0.TryGet<TransformComponent>(entity, out var transform)) soldier.Origin = transform.Position;
         soldier.Destination = default;
+        NativeRecoveryCollision.SetGhost(__0, entity, ref soldier.ColliderEnabled, true);
+        army.SaveRecovery(soldier, true);
         army._mod.Note($"Owned minion {entity} entered retreat/recovery; lethal HP subtraction clamped.");
     }
 
-    private static bool ValidTarget(EntityRef __1, ref bool __result)
+    private static void IgnoreDamage(ref DamageResponse response)
     {
-        if (_current?._soldiers.TryGetValue(__1, out var soldier) == true && soldier.Recovering)
+        response.Type = DamagePayloadResponseType.Ignored;
+        response.AmountTaken = response.PoiseDamageTaken = response.InterruptionTaken = response.StaggerTaken = Raw(0);
+    }
+
+    private static bool ValidTarget(EntityRef __2, ref bool __result)
+    {
+        if (_current?._soldiers.TryGetValue(__2, out var soldier) == true && soldier.Recovering)
         { __result = false; return false; }
         return true;
     }
 
-    private static void RaisedTarget(EntityRef __1, ref bool __result)
+    private static void RaisedTarget(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
     {
-        if (_current?._soldiers.TryGetValue(__1, out var soldier) == true && soldier.Recovering) __result = false;
+        if (_current is { } army && army._soldiers.TryGetValue(__1, out var soldier) && !army.AllowsTarget(__0, soldier, __2)) __result = false;
     }
 
-    private static bool FindEnemy(EntityRef __1, ref EntityRef __4, ref bool __result)
+    private static bool FindEnemy(RaisedMinionSystem __instance, Frame __0, EntityRef __1, FPVector3 __2, FP __3, ref EntityRef __4, ref bool __result)
     {
-        if (_current?._soldiers.TryGetValue(__1, out var soldier) == true && soldier.Recovering)
-        { __4 = default; __result = false; return false; }
+        if (_current is { } army && army._soldiers.TryGetValue(__1, out var soldier))
+        {
+            if (army.Passive(soldier)) { __4 = default; __result = false; return false; }
+            if (army.Mode(soldier) == AttackMode.Retaliate)
+            {
+                __4 = default;
+                var closest = __3.RawValue > 0 ? __3 * __3 : Raw(0);
+                foreach (var threat in army._threats)
+                {
+                    if (threat.Value < __0.TimeSinceStart.RawValue || !__0.Exists(threat.Key)
+                        || !__0.TryGet<TransformComponent>(threat.Key, out var pose)) continue;
+                    var distance = (pose.Position - __2).SqrMagnitude;
+                    if (distance.RawValue <= closest.RawValue && __instance.IsTargetStillValid(__0, __1, threat.Key))
+                    { closest = distance; __4 = threat.Key; }
+                }
+                __result = __4.IsValid;
+                return false;
+            }
+        }
         return true;
     }
 
@@ -203,36 +232,39 @@ internal sealed class ArmyController : IDisposable
         {
             var entity = pair.Key;
             var state = pair.Value;
-            if (!state.Recovering || !Owned(__0, entity)) continue;
+            if (!Owned(__0, entity)) continue;
+            if (!state.Recovering) { army.SpreadFollower(__instance, __0, owner, entity, state); continue; }
             if (!NativeHealth.TryRead(__0, entity, out var health, out var maximum)
                 || !ComponentAccess.TryRaisedMinionComponent(__0, entity, out var raised)
                 || !ComponentAccess.TryMovementComponent(__0, entity, out var movement)
                 || !__0.TryGet<TransformComponent>(entity, out var transform)) continue;
-            if ((decimal)health / maximum >= 0.8m)
+            NativeRecoveryCollision.SetGhost(__0, entity, ref state.ColliderEnabled, true);
+            var threat = army.NearestThreat(__0, entity, state, transform.Position, out var danger);
+            var safe = !danger || (transform.Position - threat).SqrMagnitude.RawValue >= 100 * One;
+            if ((decimal)health / maximum >= 0.8m && safe)
             {
+                NativeRecoveryCollision.SetGhost(__0, entity, ref state.ColliderEnabled, false);
                 state.Recovering = false;
                 state.ReachedSafety = false;
-                raised->MaxDistanceBeforeTeleport = state.OldTeleportDistance;
+                raised->MaxDistanceBeforeTeleport = army.Holding(state) ? Raw(1000000 * One) : state.FollowTeleportDistance;
+                army.SaveRecovery(state, false);
                 army._mod.Note($"Minion {entity} recovered and may rejoin combat.");
                 continue;
             }
-            if (state.Destination.Equals(default(FPVector3)))
+            if (!safe || state.Destination.Equals(default(FPVector3)))
             {
-                var threat = __0.Get<TransformComponent>(owner).Position;
-                if (ComponentAccess.TryAiControllerComponent(__0, entity, out var ai0)
-                    && ai0->HasAttackTarget(__0, out var enemy) && __0.TryGet<TransformComponent>(enemy, out var enemyTransform))
-                    threat = enemyTransform.Position;
-                var direction = transform.Position - threat;
+                var direction = danger ? transform.Position - threat : __0.Get<TransformComponent>(owner).Position - transform.Position;
                 direction.Y = Raw(0);
                 if (direction.SqrMagnitude.RawValue < One / 100) direction = new FPVector3(Raw(One), Raw(0), Raw(0));
-                state.Destination = transform.Position + direction.Normalized * Raw(12 * One);
+                state.Destination = danger ? transform.Position + direction.Normalized * Raw(12 * One)
+                    : __0.Get<TransformComponent>(owner).Position + direction.Normalized * Raw(3 * One);
                 state.OldTeleportDistance = raised->MaxDistanceBeforeTeleport;
                 raised->MaxDistanceBeforeTeleport = Raw(1000 * One);
             }
             if (ComponentAccess.TryAiControllerComponent(__0, entity, out var ai)) ai->UnsetAttackTarget(__0);
             if (ComponentAccess.TryActionComponent(__0, entity, out var action)) action->AbortAll(__0);
             __instance.MoveTowardPosition(__0, entity, movement, state.Destination, transform.Position, raised);
-            if ((transform.Position - state.Origin).SqrMagnitude.RawValue >= 36 * One) state.ReachedSafety = true;
+            state.ReachedSafety = safe && (now - state.RecoveryStarted >= 2 * One);
             if (state.ReachedSafety)
             {
                 // Invoke native Heal on the current component; no generic wrapper copy/writeback.
@@ -271,6 +303,7 @@ internal sealed class ArmyController : IDisposable
     public void Dispose()
     {
         Reset();
+        _store.Flush();
         _panel?.Dispose();
         _current = null;
     }

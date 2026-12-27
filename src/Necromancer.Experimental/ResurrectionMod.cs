@@ -7,7 +7,7 @@ using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.4.9", "Local Mod Project")]
+[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.0", "Local Mod Project")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 
 namespace Necromancer.Experimental;
@@ -70,6 +70,7 @@ public sealed class ResurrectionMod : MelonMod
     public override void OnUpdate()
     {
         _army?.ReadInput();
+        if (ArmyController.TextEntryActive || ArmyController.TargetingActive) return;
         if (!_ready || _faulted || _enabled?.Value != true) return;
         try
         {
@@ -130,7 +131,7 @@ public sealed class ResurrectionMod : MelonMod
         }
         // Constructor and every method used here were found in this build's metadata/native binary.
         // This data object is never inserted into the asset database or a save file by this Mod.
-        _action ??= new RaiseMinionActionData { UseCorpseNpcType = true, ApplyTintOverlay = false };
+        _action ??= NativeSkills.CreateRaise(frame);
         if (!_action.TryFindNearbyCorpse(frame, owner, out var corpse, out var position))
         {
             LoggerInstance.Msg("No eligible nearby corpse. Native search radius/age rules still apply.");

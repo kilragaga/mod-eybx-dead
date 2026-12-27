@@ -6,7 +6,7 @@ var mod = new ResurrectionMod();
 AutoResurrection.Install(mod, new HarmonyLib.Harmony());
 int passed = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception(name); Console.WriteLine("PASS " + name); passed++; }
-void Reset() { AutoResurrection.Reset(); CorpseTracking.Map.Clear(); frame.Markers.Clear(); RaiseMinionActionData.Calls.Clear(); frame.IsVerified = true; frame.TimeSinceStart = default; AutoResurrection.SetEnabled(true); }
+void Reset() { AutoResurrection.Reset(); CorpseTracking.Map.Clear(); CorpseTracking.Blocked.Clear(); frame.Markers.Clear(); RaiseMinionActionData.Calls.Clear(); frame.IsVerified = true; frame.TimeSinceStart = default; AutoResurrection.SetEnabled(true); }
 void Corpse(int dead, int marker, EnemyType type = EnemyType.Normal) { CorpseTracking.Map[new(dead)] = new(marker); frame.Markers[new(marker)] = new() { OriginalNpcData = (int)type }; }
 void Kill(int id) => AutoResurrection.RecordPlayerKill(frame, new(id));
 void Signal(int dead, int credited) => typeof(AutoResurrection).GetMethod("Killed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, new object[] { new Frame.FrameSignals { _f = frame }, new EntityRef(dead), new EntityRef(credited) });
@@ -25,6 +25,14 @@ Reset(); Corpse(1, 11); Signal(1, 42); AutoResurrection.Tick(frame);
 Check(RaiseMinionActionData.Calls.Count == 0, "another actor's kill is ignored");
 Signal(1, 99); AutoResurrection.Tick(frame);
 Check(RaiseMinionActionData.Calls.Count == 1, "local kill signal enqueues resurrection");
+Reset(); Corpse(1, 11); Signal(1, 88); AutoResurrection.Tick(frame);
+Check(RaiseMinionActionData.Calls.Count == 1, "appointed captain kill enqueues resurrection");
+Reset(); Corpse(1, 11); Signal(1, 87); AutoResurrection.Tick(frame);
+Check(RaiseMinionActionData.Calls.Count == 0, "unappointed minion kill does not expand the army");
+Reset(); Corpse(1, 11); CorpseTracking.Blocked.Add(new(1)); Signal(1, 99); AutoResurrection.Tick(frame);
+Check(RaiseMinionActionData.Calls.Count == 0, "ordinary minion death credit overrides a hero-credited kill signal");
+Reset(); Corpse(1, 11); AutoResurrection.SetEnabled(false); Signal(1, 88); AutoResurrection.Tick(frame);
+Check(RaiseMinionActionData.Calls.Count == 0, "global auto-revive switch also disables captain recruitment");
 foreach (var type in Enum.GetValues<EnemyType>()) {
     Reset(); Corpse(1, 11, type); Kill(1); AutoResurrection.Tick(frame);
     Check(RaiseMinionActionData.Calls.Count == (EnemySupport.Supports(type) ? 1 : 0), "enemy support " + type);
@@ -32,6 +40,7 @@ foreach (var type in Enum.GetValues<EnemyType>()) {
 Reset(); Corpse(1, 11); frame.Markers[new(11)].IsConsumed = true; Kill(1); AutoResurrection.Tick(frame);
 Check(RaiseMinionActionData.Calls.Count == 0, "already consumed corpse is ignored");
 Console.WriteLine($"{passed} policy checks passed. Stubbed host: native gameplay and IL2CPP memory behavior are NOT tested.");
+LedgerTests.Run();
 
 namespace HarmonyLib {
     public class Harmony { public void Patch(object method, HarmonyMethod postfix) { } }
@@ -69,9 +78,12 @@ namespace Il2CppQuantum {
     }
 }
 namespace Necromancer.Experimental {
+    internal static class ArmyController { internal static bool IsCaptain(Frame frame, EntityRef entity) => entity.Raw == 88; }
     internal class ResurrectionMod { internal void Note(string text) { } }
-    internal static class NativeSkills { internal static bool Local(Frame frame, EntityRef entity) => entity.Raw == 99; }
+    internal static class NativeSkills { internal static bool Local(Frame frame, EntityRef entity) => entity.Raw == 99; internal static RaiseMinionActionData CreateRaise(Frame frame) => new(); }
     internal static class CorpseTracking {
+        internal static HashSet<EntityRef> Blocked = new();
+        internal static bool IsAutoBlocked(EntityRef dead) => Blocked.Contains(dead);
         internal static Dictionary<EntityRef, EntityRef> Map = new();
         internal static EntityRef Resolve(EntityRef dead) => Map.GetValueOrDefault(dead);
         internal static void Prepare(EntityRef owner, EntityRef corpse) { }

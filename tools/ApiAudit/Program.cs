@@ -1,6 +1,7 @@
 using Mono.Cecil;
 var resolver = new DefaultAssemblyResolver();
 resolver.AddSearchDirectory(args[1]);
+resolver.AddSearchDirectory(Path.GetFullPath(Path.Combine(args[1], "..", "net6")));
 using var module = ModuleDefinition.ReadModule(args[0], new ReaderParameters { AssemblyResolver = resolver });
 var failures = new SortedSet<string>();
 var checkedCalls = new HashSet<string>();
@@ -9,7 +10,8 @@ foreach (var type in module.GetTypes())
 foreach (var method in type.Methods.Where(m => m.HasBody))
 foreach (var ins in method.Body.Instructions)
 {
-    if (ins.Operand is not MethodReference reference || !(reference.DeclaringType.Namespace.StartsWith("UnityEngine") || reference.DeclaringType.Namespace.StartsWith("Il2CppQuantum"))) continue;
+    if (ins.Operand is not MethodReference reference || !(reference.DeclaringType.Namespace.StartsWith("UnityEngine")
+        || reference.DeclaringType.Namespace.StartsWith("Il2Cpp") && !reference.DeclaringType.Namespace.StartsWith("Il2CppInterop"))) continue;
     try
     {
         var target = reference.Resolve();
@@ -33,7 +35,7 @@ foreach (var ins in method.Body.Instructions)
     }
     catch (Exception ex) { unresolved.Add(reference.FullName + " : " + ex.GetType().Name); }
 }
-Console.WriteLine($"Direct Unity/Quantum API targets checked: {checkedCalls.Count}; known invalid stubs/constructors: {failures.Count}; unresolved: {unresolved.Count}");
+Console.WriteLine($"Direct Unity/IL2CPP API targets checked: {checkedCalls.Count}; known invalid stubs/constructors/unsafe generic copies: {failures.Count}; unresolved: {unresolved.Count}");
 foreach (var line in failures) Console.WriteLine("STRIPPED: " + line);
 foreach (var line in unresolved) Console.WriteLine("UNRESOLVED: " + line);
 Environment.ExitCode = failures.Count == 0 && unresolved.Count == 0 ? 0 : 1;

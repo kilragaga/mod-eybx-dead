@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Necromancer.Experimental/ArmyLedger.cs" Link="ArmyLedger.cs" />
+    <Compile Include="../../src/Necromancer.Experimental/ArmySaveStore.cs" Link="ArmySaveStore.cs" />
     <Compile Include="../../src/Necromancer.Experimental/AutoResurrection.cs" Link="AutoResurrection.cs" />
     <Compile Include="../../src/Necromancer.Experimental/EnemySupport.cs" Link="EnemySupport.cs" />
   </ItemGroup>

@@ -12,6 +12,7 @@ internal static class CorpseTracking
     private static readonly Dictionary<EntityRef, EntityRef> CorpseByDead = new();
     private static readonly Dictionary<EntityRef, Snapshot> DataByCorpse = new();
     private static readonly Dictionary<EntityRef, EntityRef> Casts = new();
+    private static readonly HashSet<EntityRef> AutoBlocked = new();
     private static ResurrectionMod? _mod;
     internal static void Install(ResurrectionMod mod, HarmonyLib.Harmony patches)
     {
@@ -21,7 +22,8 @@ internal static class CorpseTracking
         var spawned = AccessTools.DeclaredMethod(typeof(Frame.FrameEvents), "RaisedMinionSpawned");
         patches.Patch(spawned, postfix: new HarmonyMethod(typeof(CorpseTracking), nameof(Spawned)));
     }
-    internal static void Reset() { Dead.Clear(); CorpseByDead.Clear(); DataByCorpse.Clear(); Casts.Clear(); }
+    internal static void Reset() { Dead.Clear(); CorpseByDead.Clear(); DataByCorpse.Clear(); Casts.Clear(); AutoBlocked.Clear(); }
+    internal static bool IsAutoBlocked(EntityRef dead) => AutoBlocked.Contains(dead);
     private static void BeforeDeath(Frame __0, EntityRef __1, Damage __2)
     {
         // Prefix failures must not prevent the game's original death callback from running.
@@ -47,11 +49,19 @@ internal static class CorpseTracking
         var hasHero = __2.Proxy.TryGetProxyOfType(ProxyTypeFlags.Hero, out var hero);
         var hasMain = __2.Proxy.TryGetMainProxy(out var main);
         var hasTeam = __2.Proxy.TryGetTeamProxy(out var teamProxy);
+        var hasEnemy = __2.Proxy.TryGetProxyOfType(ProxyTypeFlags.Enemy, out var enemyProxy);
+        var captainKill = hasEnemy && ArmyController.IsCaptain(__0, enemyProxy)
+            || hasMain && ArmyController.IsCaptain(__0, main)
+            || hasTeam && ArmyController.IsCaptain(__0, teamProxy);
+        var minionSource = hasEnemy && ArmyController.IsOwnedMinion(__0, enemyProxy)
+            || hasMain && ArmyController.IsOwnedMinion(__0, main)
+            || hasTeam && ArmyController.IsOwnedMinion(__0, teamProxy);
+        if (minionSource && !captainKill) AutoBlocked.Add(__1);
         var localKill = hasHero && NativeSkills.Local(__0, hero)
             || hasMain && NativeSkills.Local(__0, main)
             || hasTeam && NativeSkills.Local(__0, teamProxy);
-        _mod?.Note($"Death credit: dead={__1}, hero={hero}, main={main}, team={teamProxy}, local={localKill}, auto={AutoResurrection.Enabled}.");
-        if (localKill)
+        _mod?.Note($"Death credit: dead={__1}, hero={hero}, main={main}, team={teamProxy}, local={localKill}, captain={captainKill}, auto={AutoResurrection.Enabled}.");
+        if (captainKill || localKill && !minionSource)
             AutoResurrection.RecordPlayerKill(__0, __1);
     }
     private static void AfterDeath(Frame __0, EntityRef __1)
@@ -86,7 +96,7 @@ internal static class CorpseTracking
             break;
         }
         foreach (var key in Dead.Where(p => __0.TimeSinceStart.RawValue - p.Value.Time > 40L * 65536).Select(p => p.Key).ToArray())
-        { Dead.Remove(key); CorpseByDead.Remove(key); }
+        { Dead.Remove(key); CorpseByDead.Remove(key); AutoBlocked.Remove(key); }
         foreach (var key in DataByCorpse.Keys.Where(e => !__0.Exists(e)).ToArray()) DataByCorpse.Remove(key);
     }
     internal static EntityRef Resolve(EntityRef dead) => CorpseByDead.TryGetValue(dead, out var corpse) ? corpse : default;
