@@ -45,6 +45,8 @@
 
 ## 推测与待验证
 
+0.5.3 本地化接口：已确认展示程序集 HeroItemDataAsset 的 GetName() / GetDescription()、ItemNameMsg、DescriptionData.Description，以及 LocalizedMessage 的 ILocalizedMessage 字符串解析方法。中文覆盖仅针对两个已确认符文资源和其实际消息 Id，不修改全局语言或存档；存在其他显示路径未覆盖的可能，游戏验收待完成。
+
 0.5.2 转储与布局补充：本次 0.5.1 未处理异常的真实堆栈为 ArmyController.TickRoster → Frame.Get<TransformComponent>，传入空实体。确认前序 TryGet<HeroComponent> 使用了包含被生成器截断固定缓冲区的结构：原生 SIZE=3136，生成嵌套 FixedBuffer 只有单字节字段且无 ClassSize，存在越界复制风险。本版删除该调用，以指针同帧读取字段，启动核对允许复制的组件尺寸。ApiAudit 新增递归检测并能拒绝旧 0.5.1 DLL 的具体违规。分析细节见 RELEASE_052.md，尚待游戏运行验收。
 
 0.5.1 辅助接口补充：本机确认 LevelSystem.GetLevel(Frame,EntityRef)；HealMinionsActionData.ApplyHealingToMinions 原生以百分数 0..100 计算最大生命治疗，并叠加 FlatHealAmount；RaisedMinionSystem.MoveTowardPosition 读取 FollowSpeed 构造移动请求。完整签名、RVA 与字段语义证据见 RELEASE_051.md。该版 189 个直接调用目标检查通过，原生效果尚未游戏验收。

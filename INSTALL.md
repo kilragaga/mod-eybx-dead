@@ -1,18 +1,20 @@
-# 安装与测试 0.5.2 修复版
+# 安装与测试 0.5.3 中文补丁
 
 本机已于 2026-12-27 在确认游戏退出、备份旧版后安装 0.5.2，尚未启动验收。0.5.1 存在本轮已定位的主角组件越界复制风险，不推荐继续使用。以下步骤供后续手动安装或其他机器参考。
+
+最新 0.5.3 补充法书技能中文显示，保留 0.5.2 修复。安装前发现用户重新启动了游戏，未热替换，本机仍为 0.5.2。以下升级步骤须先退出游戏。
 
 适用：Windows x64，Steam Build 22928553，已安装 MelonLoader 0.7.5。先使用测试角色或备份存档。本仓库不包含 Loader 和游戏文件。
 
 1. 完全退出游戏。
 2. 备份 `Mods/Necromancer.Experimental.dll` 旧版和 `MelonLoader/Latest.log`。
-3. 将本仓库 `releases/0.5.2/Mods/Necromancer.Experimental.dll` 复制到游戏 `Mods/`，替换同名文件。不要同时保留改名后的旧版 DLL。
-4. 校验 SHA256，参考 `releases/0.5.2/SHA256SUMS.txt`。
-5. 启动游戏，在日志确认加载 `Necromancer Experimental v0.5.2` 与 `Native component copy sizes checked`。
+3. 将本仓库 `releases/0.5.3/Mods/Necromancer.Experimental.dll` 复制到游戏 `Mods/`，替换同名文件。不要同时保留改名后的旧版 DLL。
+4. 校验 SHA256，参考 `releases/0.5.3/SHA256SUMS.txt`。
+5. 启动游戏，在日志确认加载 `Necromancer Experimental v0.5.3` 与 `Native component copy sizes checked`。
 
 ## 操作
 
-- F7：显示或隐藏军团面板，标题应显示 0.5.2。默认关闭，只留小入口。面板内有军团管理 / 辅助强化 / 设置法书三页。
+- F7：显示或隐藏军团面板，标题应显示 0.5.3。默认关闭，只留小入口。面板内有军团管理 / 辅助强化 / 设置法书三页。
 - F8：开关自动复活；首次安装默认关闭。开启时绿色文字和深绿底，关闭时灰色文字和灰底。面板按钮也能切换，新版会保存开关状态。
 - F6：开发调试用单体复活。
 - 面板“领取双技能法书”：领取新副手，在背包装备后使用游戏原生符文施法。不会覆盖原装备。

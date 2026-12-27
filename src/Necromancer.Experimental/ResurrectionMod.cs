@@ -7,7 +7,7 @@ using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.2", "Local Mod Project")]
+[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.3", "Local Mod Project")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 
 namespace Necromancer.Experimental;
@@ -26,6 +26,7 @@ public sealed class ResurrectionMod : MelonMod
     private bool _ready;
     private bool _faulted;
     private ArmyController? _army;
+    private NativeSkillChinese? _skillChinese;
 
     public override void OnInitializeMelon()
     {
@@ -50,6 +51,7 @@ public sealed class ResurrectionMod : MelonMod
             _mod = this;
             NativeHealth.Validate();
             NativeLayout.Validate(LoggerInstance.Msg);
+            _skillChinese = new NativeSkillChinese(_patches, Note);
             LoggerInstance.Msg("Health native invokers resolved; unsafe Frame generic health copies disabled.");
             _patches.Patch(method, postfix: new HarmonyMethod(typeof(ResurrectionMod).GetMethod(nameof(AfterCorpseUpdate), BindingFlags.NonPublic | BindingFlags.Static)));
             _army = new ArmyController(this, _patches);
@@ -70,6 +72,7 @@ public sealed class ResurrectionMod : MelonMod
 
     public override void OnUpdate()
     {
+        _skillChinese?.Refresh();
         _army?.ReadInput();
         if (ArmyController.TextEntryActive || ArmyController.TargetingActive) return;
         if (!_ready || _faulted || _enabled?.Value != true) return;
@@ -171,6 +174,7 @@ public sealed class ResurrectionMod : MelonMod
         Interlocked.Exchange(ref _request, 0);
         _patches?.UnpatchSelf();
         _action = null;
+        _skillChinese?.Dispose();
         _army?.Dispose();
         _mod = null;
     }

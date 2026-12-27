@@ -11,8 +11,8 @@ internal sealed class NativeSkills
     private readonly HashSet<string> _raiseActions = new();
     private bool _scanned;
     private EntityRef _grantedTo;
-    private const long ReviveRune = 565977864064423183;
-    private const long HealRune = 4408421902141782894;
+    private const long ReviveRune = SkillChinese.ReviveRune;
+    private const long HealRune = SkillChinese.HealRune;
     private const long HealingTome = 3937520191132810478;
     internal string Status = "进入离线测试国度后检查原生技能资源";
     internal NativeSkills(ResurrectionMod mod) => _mod = mod;

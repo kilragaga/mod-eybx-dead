@@ -61,7 +61,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         CreationStage = "panel labels";
         _window = panel.gameObject;
         panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
-        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.2", 23);
+        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.3", 23);
         Button(Rect("Close", panel, 568, 10, 36, 32), "×", Toggle);
         var labels = new[] { "军团管理", "辅助强化", "设置 / 法书" };
         var pages = new RectTransform[3];
