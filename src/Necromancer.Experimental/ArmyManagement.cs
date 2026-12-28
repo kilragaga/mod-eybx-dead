@@ -24,8 +24,7 @@ internal sealed partial class ArmyController
     private long _restoreAfter;
     private string? _restoringId;
     private EntityRef _restoreEntity;
-    private readonly HashSet<string> _restoreFailures = new();
-    private readonly Dictionary<string, long> _restoreRetryAt = new();
+    private readonly RestoreAttempts _restores = new();
     private RaiseMinionActionData? _restoreAction;
     private bool _dirty, _reconcileExisting, _captureRestoreSpawn;
     private readonly HashSet<EntityRef> _freshSpawns = new();
@@ -110,14 +109,15 @@ internal sealed partial class ArmyController
         _support.Clear();
         _supportNotice = "作用于施放时 25 米内已出场的亡灵；同类不叠加";
         Volatile.Write(ref _supportView, "进入离线国度后可施放军团辅助");
+        Notice("等待离线角色与国度");
+        Volatile.Write(ref _feedback, "等待离线角色与国度");
         _ledger = null;
         Volatile.Write(ref _squadRows, Array.Empty<SquadRecord>());
         _profile = _blockedProfile = "";
         _lastOwner = default;
         _restoringId = null;
         _restoreEntity = default;
-        _restoreFailures.Clear();
-        _restoreRetryAt.Clear();
+        _restores.Clear();
         _restoreAction = null;
         _restoreAfter = 0;
         _freshSpawns.Clear(); _threats.Clear();
@@ -144,6 +144,8 @@ internal sealed partial class ArmyController
         _profile = "";
         _soldiers.Clear();
         Volatile.Write(ref _rows, Array.Empty<Row>());
+        Volatile.Write(ref _squadRows, Array.Empty<SquadRecord>());
+        Volatile.Write(ref _feedback, "正在读取当前角色与国度的军团");
         while (_commands.TryDequeue(out _)) { }
         try
         {
@@ -152,11 +154,11 @@ internal sealed partial class ArmyController
             _ledger = ledger;
             _profile = key;
             _dirty = false;
+            Notice("已读取军团，正在核对出场成员");
             _reconcileExisting = true;
             _freshSpawns.Clear();
             _restoringId = null;
-            _restoreFailures.Clear();
-            _restoreRetryAt.Clear();
+            _restores.Clear();
             _restoreAfter = frame.TimeSinceStart.RawValue + 2 * One;
             _mod.Note($"Army profile loaded: {ledger.Members.Count} saved members; existing minions reconciled before any reconstruction.");
             _persistenceStatus = "军团存档：已关联当前角色与国度";
@@ -165,6 +167,7 @@ internal sealed partial class ArmyController
         catch (Exception error)
         {
             _blockedProfile = key;
+            Volatile.Write(ref _feedback, "读取失败：原军团文件保留，请检查日志");
             _persistenceStatus = "军团存档读取失败：原文件已保留，详见日志";
             _mod.Note("Army profile load blocked: " + error);
             return false;
@@ -207,16 +210,15 @@ internal sealed partial class ArmyController
         if (_restoringId != null && bindings.ContainsKey(_restoringId))
         {
             _mod.Note("Army member reconstructed: " + _restoringId);
-            _restoreFailures.Remove(_restoringId);
-            _restoreRetryAt.Remove(_restoringId);
+            _restores.Remove(_restoringId);
             _restoringId = null;
             _restoreEntity = default;
         }
         // A failed/uncertain native generation is never retried blindly in the same session.
         if (_restoringId != null && now > _restoreAfter + 3 * One)
         {
-            _restoreFailures.Add(_restoringId);
-            _mod.Note("Army reconstruction not confirmed; member retained, no blind retry: " + _restoringId);
+            if (_restores.Fail(_restoringId, RestoreIssue.Uncertain, now))
+                _mod.Note("Army reconstruction not confirmed; member retained, no blind retry: " + _restoringId);
             _restoringId = null;
             _restoreEntity = default;
         }
@@ -225,8 +227,7 @@ internal sealed partial class ArmyController
             && ComponentAccess.TryHeroComponent(frame, owner, out var hero) && !hero->IsRespawning)
         {
             var bound = _soldiers.Values.Select(s => s.MemberId).ToHashSet();
-            var missing = _ledger.Members.Values.FirstOrDefault(m => !m.Stowed && !bound.Contains(m.Id) && !_restoreFailures.Contains(m.Id)
-                && _restoreRetryAt.GetValueOrDefault(m.Id) <= now);
+            var missing = _ledger.Members.Values.FirstOrDefault(m => !m.Stowed && !bound.Contains(m.Id) && _restores.Ready(m.Id, now));
             if (missing != null) RestoreMember(frame, owner, missing);
         }
         if (!frame.TryGet<TransformComponent>(owner, out var ownerPose)) return;
@@ -240,7 +241,7 @@ internal sealed partial class ArmyController
             var name = SoldierNames.Display(member, _names.Get(member.NpcGuid, member.BaseName));
             if (state == null || !Owned(frame, entity) || !frame.TryGet<TransformComponent>(entity, out var transform))
             {
-                rows.Add(new(member.Id, name, "—", member.Stowed ? "已收起" : _restoreFailures.Contains(member.Id) ? "恢复待核查" : "等待恢复", false, default, 0, member.Recovering, member.Attack, member.Captain, member.Stowed));
+                rows.Add(new(member.Id, name, "—", member.Stowed ? "已收起" : _restoringId == member.Id ? "放出中" : _restores.Status(member.Id, now), false, default, 0, member.Recovering, member.Attack, member.Captain, member.Stowed, Attention: _restores.Blocked(member.Id)));
                 continue;
             }
             var healthText = NativeHealth.TryRead(frame, entity, out var health, out var maximum)
@@ -251,9 +252,9 @@ internal sealed partial class ArmyController
             rows.Add(new(member.Id, name, healthText, status, true,
                 new Vector3(p.X.AsFloat, p.Y.AsFloat, p.Z.AsFloat), (p - ownerPosition).Magnitude.AsFloat, state.Recovering, member.Attack, member.Captain, Entity: entity, Phased: state.Phased));
         }
-        _persistenceStatus = _store.LastError == null ? $"长期军团：{_ledger.Members.Count} 只（死亡 / 重进后恢复）"
-            : "军团保存失败：本次变更尚未落盘，请查看日志";
-        Volatile.Write(ref _rows, rows.ToArray());
+        var snapshot = rows.ToArray();
+        UpdateFeedback(snapshot);
+        Volatile.Write(ref _rows, snapshot);
         Volatile.Write(ref _squadRows, _ledger.Squads.Values.Select(s => s with { Members = s.Members.ToArray() }).ToArray());
         PersistDirty();
         _freshSpawns.RemoveWhere(entity => !frame.Exists(entity));
@@ -307,13 +308,15 @@ internal sealed partial class ArmyController
         if (_ledger == null) return;
         EntityRef marker = default;
         bool spawnInvoked = false;
+        var issue = RestoreIssue.BeforeSpawn;
         _restoringId = member.Id;
         _restoreEntity = default;
         _restoreAfter = frame.TimeSinceStart.RawValue + One;
         try
         {
             var npc = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = member.NpcGuid })?.TryCast<NpcData>();
-            if (npc == null || !EnemySupport.CanRestore(npc.EnemyType)) throw new InvalidOperationException("Saved NPC resource is unavailable or excluded.");
+            if (npc == null) { issue = RestoreIssue.ResourceLoading; throw new InvalidOperationException("NPC resource not loaded; guid=" + member.NpcGuid); }
+            if (!EnemySupport.CanRestore(npc.EnemyType)) { issue = RestoreIssue.Unsupported; throw new InvalidOperationException("Saved NPC type excluded: " + npc.EnemyType + "; guid=" + member.NpcGuid); }
             NpcDataRef reference;
             try { reference = frame.InstanceDataStorage.Lookup(npc); }
             catch (Il2CppInterop.Runtime.Il2CppException error) when (error.Message.Contains("InstanceDataLookupException", StringComparison.Ordinal))
@@ -346,9 +349,9 @@ internal sealed partial class ArmyController
         }
         catch (Exception error)
         {
-            if (spawnInvoked) _restoreFailures.Add(member.Id);
-            else _restoreRetryAt[member.Id] = frame.TimeSinceStart.RawValue + 10 * One;
-            _mod.Note($"Saved army member {member.Id} could not be reconstructed; record retained: {error}");
+            if (spawnInvoked) issue = RestoreIssue.Uncertain;
+            if (_restores.Fail(member.Id, issue, frame.TimeSinceStart.RawValue))
+                _mod.Note($"Army restoration deferred: member={member.Id}, npc={member.NpcGuid}, stage={issue}; record retained. {error.GetType().Name}: {error.Message}");
             if (!spawnInvoked) _restoringId = null;
         }
         finally { _captureRestoreSpawn = false; if (marker.IsValid && frame.Exists(marker)) frame.Destroy(marker); }
@@ -360,11 +363,16 @@ internal sealed partial class ArmyController
         {
             if (_ledger != null && command.Kind is CommandKind.CreateSquad or CommandKind.RenameSquad or CommandKind.DeleteSquad or CommandKind.ToggleSquadMember or CommandKind.ActivateSquad)
             {
-                if (command.Kind == CommandKind.CreateSquad) _ledger.CreateSquad();
-                else if (command.Kind == CommandKind.RenameSquad) _ledger.RenameSquad(command.MemberId, command.Text);
-                else if (command.Kind == CommandKind.DeleteSquad) _ledger.Squads.Remove(command.MemberId);
-                else if (command.Kind == CommandKind.ToggleSquadMember) _ledger.ToggleSquadMember(command.MemberId, command.Text);
-                else if (_ledger.SquadStowPlan(command.MemberId) is { } plan) ApplyStowPlan(frame, plan);
+                if (command.Kind == CommandKind.CreateSquad) { _ledger.CreateSquad(); Notice("已新建编队"); }
+                else if (command.Kind == CommandKind.RenameSquad) { _ledger.RenameSquad(command.MemberId, command.Text); Notice("编队名称已更新"); }
+                else if (command.Kind == CommandKind.DeleteSquad) { _ledger.Squads.Remove(command.MemberId); Notice("编队已删除，成员保留"); }
+                else if (command.Kind == CommandKind.ToggleSquadMember) { _ledger.ToggleSquadMember(command.MemberId, command.Text); Notice("编队成员已更新"); }
+                else
+                {
+                    if (_ledger.SquadStowPlan(command.MemberId) is { } plan) ApplyStowPlan(frame, plan);
+                    else Notice("空编队无法切换，请先勾选成员");
+                    continue;
+                }
                 SaveRoster();
                 continue;
             }
@@ -384,7 +392,7 @@ internal sealed partial class ArmyController
             if (command.Kind == CommandKind.ToggleStow)
             { SetStowed(frame, new[] { member }, !member.Stowed); continue; }
             if (command.Kind == CommandKind.Rename)
-            { _ledger.Rename(member.Id, command.Text); SaveRoster(); continue; }
+            { _ledger.Rename(member.Id, command.Text); Notice("成员名字已更新"); SaveRoster(); continue; }
             if (command.Kind == CommandKind.CycleAttack || command.Kind == CommandKind.ToggleCaptain)
             {
                 _ledger.Members[member.Id] = command.Kind == CommandKind.CycleAttack
@@ -395,18 +403,23 @@ internal sealed partial class ArmyController
                     if (ComponentAccess.TryAiControllerComponent(frame, entity, out var target)) target->UnsetAttackTarget(frame);
                     if (ComponentAccess.TryActionComponent(frame, entity, out var running)) running->AbortAll(frame);
                 }
+                Notice(command.Kind == CommandKind.ToggleCaptain
+                    ? (member.Captain ? "已取消队长身份" : "已任命为队长")
+                    : "攻击模式：" + ArmyPolicy.AttackLabel(_ledger.Members[member.Id].Attack));
                 SaveRoster(); continue;
             }
             if (command.Kind == CommandKind.Execute)
             {
                 if (state != null && Owned(frame, entity)) { frame.Events.DespawnMinion(entity); frame.Destroy(entity); _soldiers.Remove(entity); }
+                Notice("已永久移除此成员");
                 _ledger.RemoveMember(member.Id);
-                _restoreFailures.Remove(member.Id);
+                _restores.Remove(member.Id);
                 SaveRoster();
                 _mod.Note("Player explicitly removed permanent army member: " + member.Id);
                 continue;
             }
-            if (state == null || !Owned(frame, entity) || !ComponentAccess.TryRaisedMinionComponent(frame, entity, out var raised)) continue;
+            if (state == null || !Owned(frame, entity) || !ComponentAccess.TryRaisedMinionComponent(frame, entity, out var raised))
+            { Notice("指令未执行：成员尚未出场"); continue; }
             if (ComponentAccess.TryAiControllerComponent(frame, entity, out var ai)) ai->UnsetAttackTarget(frame);
             if (ComponentAccess.TryActionComponent(frame, entity, out var action)) action->AbortAll(frame);
             if (command.Kind == CommandKind.Rest)
@@ -418,6 +431,7 @@ internal sealed partial class ArmyController
                     if (frame.TryGet<TransformComponent>(entity, out var origin)) state.Origin = origin.Position;
                 }
                 SaveRecovery(state, true);
+                Notice("已命令撤退休整");
             }
             else
             {
@@ -426,6 +440,7 @@ internal sealed partial class ArmyController
                 if (frame.TryGet<TransformComponent>(entity, out var pose)) state.HoldPosition = pose.Position;
                 _ledger.Members[member.Id] = member with { Order = order };
                 if (!state.Recovering) raised->MaxDistanceBeforeTeleport = order == SoldierOrder.Hold ? Raw(1000000 * One) : state.FollowTeleportDistance;
+                Notice(order == SoldierOrder.Hold ? "已命令原地待命" : "已命令跟随作战");
                 SaveRoster();
             }
         }
@@ -437,6 +452,7 @@ internal sealed partial class ArmyController
     private void ApplyStowPlan(Frame frame, Dictionary<string, bool> plan)
     {
         if (_ledger == null) return;
+        if (plan.Count == 0) { Notice("军团中还没有可收放的成员"); return; }
         var originals = new List<MemberRecord>();
         var bound = _soldiers.Where(p => p.Value.MemberId.Length != 0).ToDictionary(p => p.Value.MemberId, p => p.Key);
         foreach (var entry in plan)
@@ -450,7 +466,7 @@ internal sealed partial class ArmyController
                 if (!NativeHealth.TryRead(frame, live, out var hp, out var max))
                 {
                     foreach (var original in originals) _ledger.Members[original.Id] = original;
-                    _persistenceStatus = "收起 / 编队切换未完成：成员血量尚未就绪";
+                    Notice("未切换：成员血量未就绪，已保留原阵容");
                     return;
                 }
                 ratio = (long)Math.Clamp((decimal)hp * One / max, 0, One);
@@ -458,20 +474,20 @@ internal sealed partial class ArmyController
             originals.Add(member);
             _ledger.Members[member.Id] = member with { Stowed = stowed, StoredHealthRatio = ratio };
         }
-        if (originals.Count == 0) return;
+        if (originals.Count == 0) { _deploymentPlan = new(plan); return; }
         // Rare explicit command: confirm durable ownership before removing the live entity.
         _store.Save(_ledger.Snapshot()); _store.Flush();
         if (_store.LastError != null)
         {
             foreach (var member in originals) _ledger.Members[member.Id] = member;
-            _persistenceStatus = "收起 / 放出未完成：军团存档写入失败";
+            Notice("未切换：军团保存失败，已保留原阵容");
             return;
         }
+        _deploymentPlan = new(plan);
         foreach (var member in originals.Where(m => plan[m.Id]))
                 if (bound.TryGetValue(member.Id, out var live) && Owned(frame, live))
                 { frame.Events.DespawnMinion(live); frame.Destroy(live); _soldiers.Remove(live); }
-        // Deploy uses the existing single-member reconstruction queue, never a second spawn path.
-        SaveRoster();
+        // The full roster snapshot is already durable. Deploy uses the existing reconstruction queue.
     }
 
     private unsafe void GroupOrder(Frame frame, Command command)
@@ -499,6 +515,7 @@ internal sealed partial class ArmyController
             if (ComponentAccess.TryAiControllerComponent(frame, pair.Key, out var ai)) ai->UnsetAttackTarget(frame);
             if (ComponentAccess.TryActionComponent(frame, pair.Key, out var action)) action->AbortAll(frame);
         }
+        Notice(command.Kind == CommandKind.FollowAll ? "已命令全体跟随" : "已下达集合驻守指令");
         SaveRoster();
     }
 

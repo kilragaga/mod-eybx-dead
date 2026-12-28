@@ -30,7 +30,7 @@ internal sealed partial class NativeArmyPanel
         });
         _squadActivateLabel = Label(Rect("ActivateText", activate.Rect, 8, 0, 572, 44), "", 18);
         _squadActivateLabel.alignment = TextAnchor.MiddleCenter;
-        Label(Rect("SquadFooter", page, 16, 456, 588, 28), "保留伤势和命令 · 空编队不能切换 · 删除编队不会删除亡灵", 15);
+        Label(Rect("SquadFooter", page, 16, 450, 588, 18), "保留伤势和命令 · 空编队不能切换 · 删除编队不会删除亡灵", 13);
     }
     private void RefreshSquads(ArmyController.Row[] rows, SquadRecord[] squads)
     {

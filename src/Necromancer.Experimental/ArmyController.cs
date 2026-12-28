@@ -40,7 +40,7 @@ internal sealed partial class ArmyController : IDisposable
         internal int FormationSlot;
     }
     internal sealed record Row(string MemberId, string Name, string Health, string State,
-        bool Present, Vector3 Position, float Distance, bool Recovering, AttackMode Attack, bool Captain, bool Stowed = false, EntityRef Entity = default, bool Phased = false);
+        bool Present, Vector3 Position, float Distance, bool Recovering, AttackMode Attack, bool Captain, bool Stowed = false, EntityRef Entity = default, bool Phased = false, bool Attention = false);
 
     internal ArmyController(ResurrectionMod mod, HarmonyLib.Harmony patches)
     {
@@ -88,7 +88,7 @@ internal sealed partial class ArmyController : IDisposable
             if (UnityEngine.Input.GetKeyDown(KeyCode.F7)) _panel.Toggle();
             _names.Refresh(_mod.Note);
             _panel.ReadPointer();
-            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows), Volatile.Read(ref _supportView), Volatile.Read(ref _squadRows));
+            _panel.Refresh(_skills.Status + "\n" + _persistenceStatus, Volatile.Read(ref _rows), Volatile.Read(ref _supportView), Volatile.Read(ref _squadRows), Volatile.Read(ref _feedback));
         }
         catch (Exception error)
         {

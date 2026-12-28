@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Necromancer.Experimental/RestoreAttempts.cs" Link="RestoreAttempts.cs" />
     <Compile Include="../../src/Necromancer.Experimental/PanelInputGate.cs" Link="PanelInputGate.cs" />
     <Compile Include="../../src/Necromancer.Experimental/SupportRules.cs" Link="SupportRules.cs" />
     <Compile Include="../../src/Necromancer.Experimental/ArmyLedger.cs" Link="ArmyLedger.cs" />

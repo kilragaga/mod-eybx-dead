@@ -1,15 +1,17 @@
 # 恶意不息 · 死灵军团 Mod
 
-单机实验项目，当前开发版本 **0.5.5**（尚待游戏验收）。目标是复活原版敌人，保留其模型、装备和攻击方式，成为跟随玩家的亡灵军团，**不设置 Mod 随从数量上限**。
+单机实验项目，当前开发版本 **0.5.6**（尚待游戏验收）。目标是复活原版敌人，保留其模型、装备和攻击方式，成为跟随玩家的亡灵军团，**不设置 Mod 随从数量上限**。
 
 玩家确认 0.4.9 符合其希望的死灵法师玩法、随从能被推开，该版保留为可回退基准。新开发版加入自由命名、逐只攻击模式、队长扩军、集合点、收起 / 放出、军团外置存档、等级治疗、四种军团强化、虚化让道及自定义编队。**0.5.1 发生闪退，0.5.2 已根据转储修正危险的主角组件复制，并改为紧凑分页；游戏验收仍未完成。**
 
+- 本轮可靠性与操作反馈：[docs/RELEASE_056.md](docs/RELEASE_056.md)
+- 体验优化路线：[docs/EXPERIENCE_OPTIMIZATION.md](docs/EXPERIENCE_OPTIMIZATION.md)
 - 面板输入修复：[docs/RELEASE_055.md](docs/RELEASE_055.md)
 - 当前交接与验证记录：[docs/PROGRESS.md](docs/PROGRESS.md)
 - 本版编队、名牌、输入和复活调整：[docs/RELEASE_054.md](docs/RELEASE_054.md)
 - 法书中文显示：[docs/RELEASE_053.md](docs/RELEASE_053.md)，分页与闪退修复见 [0.5.2](docs/RELEASE_052.md)，辅助技能见 [0.5.1](docs/RELEASE_051.md)，军团管理见 [0.5.0](docs/RELEASE_050.md)
 - 安装、快捷键与回退：[INSTALL.md](INSTALL.md)
-- 自有 Mod DLL：[releases/0.5.5/Mods/Necromancer.Experimental.dll](releases/0.5.5/Mods/Necromancer.Experimental.dll)
+- 自有 Mod DLL：[releases/0.5.6/Mods/Necromancer.Experimental.dll](releases/0.5.6/Mods/Necromancer.Experimental.dll)
 - 历史设计与本机调查在 `docs/`，早期版本限制以最新进度文档为准。
 
 ## 环境

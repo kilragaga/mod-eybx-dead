@@ -12,6 +12,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
     private readonly GameObject _window;
     private readonly Text _status;
     private readonly Text _count;
+    private readonly Text _feedbackLabel;
     private readonly Text _pageText;
     private readonly Text _autoLabel;
     private Text _supportLabel = null!;
@@ -65,7 +66,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         CreationStage = "panel labels";
         _window = panel.gameObject;
         panel.gameObject.AddComponent<Image>().color = new Color(0.035f, 0.055f, 0.075f, 0.97f);
-        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.5", 23);
+        Label(Rect("Title", panel, 16, 10, 536, 32), "死灵军团 · 0.5.6", 23);
         Button(Rect("Close", panel, 568, 10, 36, 32), "×", Toggle);
         var labels = new[] { "军团管理", "辅助强化", "亡灵编队", "设置 / 法书" };
         var pages = new RectTransform[4];
@@ -98,7 +99,7 @@ internal sealed partial class NativeArmyPanel : IDisposable
         _status = Label(Rect("Status", settings, 16, 44, 588, 96), "等待离线国度", 18);
         Button(Rect("Skills", settings, 16, 158, 588, 40), "领取复活 / 治疗法书", install);
         Label(Rect("SettingsHelp", settings, 16, 216, 588, 174), "领取后在背包装备法书，继续使用原生符文施法。\n\n收起、名字和队长等军团记录按角色与国度保存。\n处死会永久移除成员，收起则保留。\n\nF8 可开关自动复活，下方绿色表示开启。", 18);
-        Label(Rect("Footer", panel, 16, 570, 588, 24), "F7 面板 · F8 自动复活 · F9 集合点", 16);
+        _feedbackLabel = Label(Rect("Footer", panel, 16, 568, 588, 34), "F7 面板 · F8 自动复活 · F9 集合点", 14);
         var autoRect = Rect("AutoToggle", panel, 16, 604, 588, 30);
         Button(autoRect, "", () => { AutoResurrection.Toggle(); RefreshAutoState(); });
         _autoBackground = autoRect.gameObject.GetComponent<Image>();
@@ -149,19 +150,20 @@ internal sealed partial class NativeArmyPanel : IDisposable
         _autoBackground.color = enabled ? new Color(0.06f, 0.3f, 0.13f, 1f) : new Color(0.17f, 0.18f, 0.2f, 1f);
     }
 
-    internal void Refresh(string status, ArmyController.Row[] rows, string support, SquadRecord[] squads)
+    internal void Refresh(string status, ArmyController.Row[] rows, string support, SquadRecord[] squads, string feedback)
     {
         RefreshAutoState();
         RefreshMarkerContent(rows);
         ReadNameInput();
         if (Time.unscaledTime < _nextRefresh) return;
         _nextRefresh = Time.unscaledTime + 0.5f;
+        _feedbackLabel.text = feedback;
         _status.text = status;
         _supportLabel.text = support;
         RefreshSquads(rows, squads);
         _lastRows = rows;
         RefreshSelection(rows);
-        _count.text = $"已追踪：{rows.Length}  ·  无 Mod 数量上限";
+        _count.text = RosterCounts.Count(rows.Select(r => (r.Present, r.Recovering, r.Stowed, r.Attention))).Summary;
         var pages = Math.Max(1, (rows.Length + RowsPerPage - 1) / RowsPerPage);
         _page = Math.Clamp(_page, 0, pages - 1);
         _pageText.text = $"{_page + 1} / {pages}（每页 {RowsPerPage} 只）";

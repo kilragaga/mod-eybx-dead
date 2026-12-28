@@ -11,6 +11,7 @@ internal sealed class ArmySaveStore
     private readonly object _gate = new();
     private Task _writer = Task.CompletedTask;
     private string? _lastError;
+    internal bool IsWriting { get { lock (_gate) return !_writer.IsCompleted; } }
     internal string? LastError => Volatile.Read(ref _lastError);
     private readonly HashSet<string> _preserveBackup = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

@@ -59,6 +59,7 @@ Check(RaiseMinionActionData.Calls.Count == 0, "already consumed corpse is ignore
 Console.WriteLine($"{passed} policy checks passed. Stubbed host: native gameplay and IL2CPP memory behavior are NOT tested.");
 LedgerTests.Run();
 SupportTests.Run();
+ReliabilityTests.Run();
 
 namespace HarmonyLib {
     public class Harmony { public void Patch(object method, HarmonyMethod postfix) { } }
