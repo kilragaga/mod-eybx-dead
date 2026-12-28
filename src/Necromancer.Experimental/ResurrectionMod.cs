@@ -7,7 +7,7 @@ using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.4", "Local Mod Project")]
+[assembly: MelonInfo(typeof(Necromancer.Experimental.ResurrectionMod), "Necromancer Experimental", "0.5.5", "Local Mod Project")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 
 namespace Necromancer.Experimental;

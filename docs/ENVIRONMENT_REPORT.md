@@ -74,3 +74,7 @@
 - https://raw.githubusercontent.com/Perfare/Il2CppDumper/master/Il2CppDumper/Il2Cpp/MetadataClass.cs （元数据布局参考）
 
 结论：已具备建立和编译本机版本最小工程的条件；加载链路已实际验证。可以进入单体复活试验，仍须与完成版区分。
+
+## 0.5.5 输入链核对
+
+原生 Poll 直接调用 UpdateRInputQuantumInput，绕过 UpdateQuantumInput 包装，详见 RELEASE_055.md。修复后真实键鼠行为仍待验收。

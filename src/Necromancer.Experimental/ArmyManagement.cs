@@ -35,6 +35,7 @@ internal sealed partial class ArmyController
     internal static volatile bool PanelActive;
     internal static volatile bool UiInputBlocked;
     internal static long InputResumeAt;
+    private static bool _inputGateObserved;
 
     private void InstallManagement(HarmonyLib.Harmony patches)
     {
@@ -42,15 +43,26 @@ internal sealed partial class ArmyController
             ?? throw new MissingMethodException("RaisedMinionSystem.MoveTowardPosition");
         patches.Patch(move, prefix: Callback(nameof(ManageDestination)), finalizer: Callback(nameof(RestoreMovement)));
         InstallSupport(patches);
-        var poll = AccessTools.DeclaredMethod(typeof(Il2CppMoon.Forsaken.QuantumLocalInputSource), "UpdateQuantumInput", new[] { typeof(Frame) })
-            ?? throw new MissingMethodException("QuantumLocalInputSource.UpdateQuantumInput(Frame)");
+        // Native Poll calls UpdateRInputQuantumInput directly at RVA 0x926C8FA.
+        // UpdateQuantumInput is only an 8-byte forwarding wrapper and is bypassed.
+        var poll = AccessTools.DeclaredMethod(typeof(Il2CppMoon.Forsaken.QuantumLocalInputSource), "UpdateRInputQuantumInput", new[] { typeof(Frame) })
+            ?? throw new MissingMethodException("QuantumLocalInputSource.UpdateRInputQuantumInput(Frame)");
         patches.Patch(poll, prefix: Callback(nameof(EditingInput)));
+        _mod.Note("Panel input gate installed on native Poll -> UpdateRInputQuantumInput(Frame).");
     }
     private static bool EditingInput(Il2CppMoon.Forsaken.QuantumLocalInputSource __instance, Frame __0)
     {
-        if ((!PanelActive && !UiInputBlocked && !TextEntryActive && !TargetingActive && Environment.TickCount64 > Interlocked.Read(ref InputResumeAt))
-            || __0.Game == null || !__0.Game.IsOffline) return true;
-        __instance.m_input = default;
+        var blocked = (PanelActive || UiInputBlocked || TextEntryActive || TargetingActive
+            || Environment.TickCount64 <= Interlocked.Read(ref InputResumeAt))
+            && __0.Game != null && __0.Game.IsOffline;
+        if (_inputGateObserved != blocked)
+        {
+            _inputGateObserved = blocked;
+            _current?._mod.Note("Native gameplay input gate: " + (blocked ? "BLOCKED" : "RESUMED"));
+        }
+        if (!blocked) return true;
+        // Verified native Clear zeros the entire 0x110-byte command buffer.
+        __instance.Clear();
         return false;
     }
     private static void ManageDestination(Frame __0, EntityRef __1, ref FPVector3 __3, out MoveScope __state)
